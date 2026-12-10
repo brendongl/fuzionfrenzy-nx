@@ -1,9 +1,10 @@
 import shutil
 import subprocess
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-REFERENCE = Path.home() / "work" / "tmnt-nx-data" / "ref" / "Shadow-nx"
+REFERENCE = Path(os.environ.get("SHADOW_NX_REF", Path.home() / "work" / "fuzionfrenzy-nx-data" / "ref" / "Shadow-nx"))
 REPOSITORY = "https://github.com/FurryLilManChild/Shadow-nx"
 COMMIT = "d22e70161e104b62d7399b5060bfeb93a515b921"
 THIRD_PARTY = ROOT / "third_party"

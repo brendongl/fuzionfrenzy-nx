@@ -1,3 +1,17 @@
+Fuzion Frenzy - Nintendo Switch homebrew port (fuzionfrenzy-nx)
+
+fuzionfrenzy.nro contains code translated from the game's default.xbe by the recompiler. It contains none of the
+game's data files: the player copies them from their own disc. Fuzion Frenzy (2001) is (c) Microsoft. This project
+has no relation to Microsoft, Hudson Soft, Blitz Games or Nintendo.
+
+fuzionfrenzy-nx is built on tmnt-nx (https://github.com/LoLrD/tmnt-nx, commit 5a129ff, GPL-3.0), whose notice follows
+unchanged, and uses the XDK 3925 work of abilliontokens/XboxXBERecomp (fuzion-frenzy-port, MIT) and the function list
+of abilliontokens/fuzionfrenzy-recomp. fuzionfrenzy-nx's own code is licensed under the GNU General Public License
+version 3 (LICENSE).
+
+
+==================== tmnt-nx's notice ====================
+
 Teenage Mutant Ninja Turtles - Nintendo Switch homebrew port (tmnt-nx)
 
 tmnt.nro contains code translated from the game's default.xbe by the recompiler, and pictures redrawn from the game's

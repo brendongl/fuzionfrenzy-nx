@@ -1,6 +1,8 @@
 // MVP's audio output (audio/audio.h) through libnx's audio renderer (audren): a thread pulls 10 ms blocks of the
 // runtime's stereo float mix (xdk/dsound.cpp already folds 4 and 6 channel voices) and queues them as 16 bit wave
 // buffers on one voice. Adapted from BLACK-NX-PORT's switch/audio.cpp, which takes a 5.1 mix instead.
+#include <cmath>
+#include <cstdio>
 #include <malloc.h>
 #include <switch.h>
 
@@ -32,6 +34,66 @@ void ToPcm(const float* in, int16_t* out) {
     for (uint32_t i = 0; i < kBlock * 2; i++) out[i] = int16_t(std::clamp(in[i], -1.0f, 1.0f) * 32767.0f);
 }
 
+// fuzionfrenzy-nx: the output's level every 10 s in the log, and with the file capture_audio in the port's folder a
+// 30 s WAV of the output from 60 s after start (logs/capture.wav), so a test can check the sound without ears
+struct Level {
+    double sq = 0;
+    float peak = 0;
+    uint64_t n = 0, clipped = 0;
+    uint64_t next_ns = 0;
+    std::vector<int16_t> wav;
+    bool capture = false, written = false;
+    uint64_t start_ns = 0;
+} g_level;
+
+void WriteWav(const std::vector<int16_t>& pcm) {
+    FILE* f = std::fopen("sdmc:/switch/fuzionfrenzy/logs/capture.wav", "wb");
+    if (!f) return;
+    const uint32_t data = uint32_t(pcm.size() * 2), rate = 48000, byte_rate = rate * 4;
+    auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+    std::fwrite("RIFF", 1, 4, f); u32(36 + data); std::fwrite("WAVEfmt ", 1, 8, f); u32(16); u16(1); u16(2); u32(rate);
+    u32(byte_rate); u16(4); u16(16); std::fwrite("data", 1, 4, f); u32(data);
+    std::fwrite(pcm.data(), 2, pcm.size(), f);
+    std::fclose(f);
+}
+
+void Measure(const float* mix, const int16_t* pcm) {
+    Level& l = g_level;
+    const uint64_t now = armTicksToNs(armGetSystemTick());
+    if (!l.start_ns) {
+        l.start_ns = now;
+        l.next_ns = now + 10'000'000'000ull;
+        if (FILE* f = std::fopen("sdmc:/switch/fuzionfrenzy/capture_audio", "rb")) {
+            std::fclose(f);
+            l.capture = true;
+            l.wav.reserve(size_t(48000) * 2 * 30);
+        }
+    }
+    for (uint32_t i = 0; i < kBlock * 2; i++) {
+        const float a = std::fabs(mix[i]);
+        l.sq += double(mix[i]) * mix[i];
+        l.peak = std::max(l.peak, a);
+        if (a > 1.0f) l.clipped++;
+    }
+    l.n += kBlock * 2;
+    if (l.capture && !l.written && now - l.start_ns >= 60'000'000'000ull) {
+        l.wav.insert(l.wav.end(), pcm, pcm + kBlock * 2);
+        if (l.wav.size() >= size_t(48000) * 2 * 30) {
+            WriteWav(l.wav);
+            l.written = true;
+            LOGI("audio: wrote 30 s capture to logs/capture.wav");
+            std::vector<int16_t>().swap(l.wav);
+        }
+    }
+    if (now >= l.next_ns) {
+        LOGR("audio: level rms %.4f peak %.3f clipped %.3f%%", std::sqrt(l.sq / double(std::max<uint64_t>(l.n, 1))), l.peak,
+             100.0 * double(l.clipped) / double(std::max<uint64_t>(l.n, 1)));
+        l.sq = 0; l.peak = 0; l.n = l.clipped = 0;
+        l.next_ns = now + 10'000'000'000ull;
+    }
+}
+
 void Run(std::function<void(float*, uint32_t)> render) {
     shadow_place_thread(2);
     std::vector<float> mix(size_t(kBlock) * 2);
@@ -43,6 +105,7 @@ void Run(std::function<void(float*, uint32_t)> render) {
             std::fill(mix.begin(), mix.end(), 0.0f);
             render(mix.data(), kBlock);
             ToPcm(mix.data(), pcm);
+            Measure(mix.data(), pcm);
             armDCacheFlush(pcm, size_t(kBlock) * 2 * sizeof(int16_t));
             audrvVoiceAddWaveBuf(&g_drv, 0, &w);
         }

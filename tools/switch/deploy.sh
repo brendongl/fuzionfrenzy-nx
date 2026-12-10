@@ -5,7 +5,7 @@ CONSOLE_ENV="${CONSOLE_ENV:-$ROOT/tools/switch/credentials.env}"
 while IFS='=' read -r key value; do
     case "$key" in SWITCH_IP|FTP_PORT|FTP_USER|FTP_PASS) export "$key=$value" ;; esac
 done < "$CONSOLE_ENV"
-SD_DIR=/switch/tmnt
+SD_DIR=/switch/fuzionfrenzy
 FTP_BASE="ftp://$SWITCH_IP:$FTP_PORT"
 GAME="$ROOT/game/assets"
 LOGS="$ROOT/out/switch/logs"
@@ -33,7 +33,7 @@ get_logs() {
 
 ftp_curl --max-time 5 -l "$FTP_BASE/" > /dev/null
 case "${1:?nro, game, logs or reset-settings}" in
-    nro) ftp_put "$ROOT/out/switch/tmnt.nro" tmnt.nro ;;
+    nro) ftp_put "$ROOT/out/switch/fuzionfrenzy.nro" fuzionfrenzy.nro ;;
     game) put_game ;;
     logs) get_logs ;;
     reset-settings) ftp_curl -Q "DELE $SD_DIR/settings.toml" "$FTP_BASE/" > /dev/null ;;
