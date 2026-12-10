@@ -11,9 +11,6 @@
 #include <unordered_set>
 
 #include "app/app.h"
-#if !defined(_WIN32)
-#include "app/platform.h"  // app::HostAspect (Linux Hor+ widening)
-#endif
 #include "core/diag.h"
 #include "gpu/backend.h"
 #include "gpu/shaders.h"
@@ -45,7 +42,6 @@ using namespace kernel;
 #define SYM_D3DDevice_GetVertexShaderFunction FFFFFE03
 #define HAS_D3DDevice_GetVertexShaderFunction 0
 #endif
-<<<<<<< tmnt
 #ifndef SYM_D3DDevice_SetBackBufferScale
 #define SYM_D3DDevice_SetBackBufferScale FFFFFE04
 #define HAS_D3DDevice_SetBackBufferScale 0
@@ -58,24 +54,23 @@ void MirrorGamma(const uint8_t* ramp);  // sheroes-nx, below
 #ifndef SYM_D3DDevice_LoadVertexShaderProgram
 #define SYM_D3DDevice_LoadVertexShaderProgram FFFFFE06
 #define HAS_D3DDevice_LoadVertexShaderProgram 0
-=======
+#endif
 #ifndef SYM_D3DDevice_Reset
-#define SYM_D3DDevice_Reset FFFFFE04
+#define SYM_D3DDevice_Reset FFFFFE07
 #define HAS_D3DDevice_Reset 0
 #endif
 // XDK 3925 names, which no later build's config has
 #ifndef SYM_D3DDevice_Present
-#define SYM_D3DDevice_Present FFFFFE05
+#define SYM_D3DDevice_Present FFFFFE08
 #define HAS_D3DDevice_Present 0
 #endif
 #ifndef SYM_D3DDevice_GetBackBuffer
-#define SYM_D3DDevice_GetBackBuffer FFFFFE06
+#define SYM_D3DDevice_GetBackBuffer FFFFFE09
 #define HAS_D3DDevice_GetBackBuffer 0
 #endif
 #ifndef SYM_D3DDevice_GetDepthStencilSurface
-#define SYM_D3DDevice_GetDepthStencilSurface FFFFFE07
+#define SYM_D3DDevice_GetDepthStencilSurface FFFFFE0A
 #define HAS_D3DDevice_GetDepthStencilSurface 0
->>>>>>> ff
 #endif
 
 namespace d3d {
@@ -87,18 +82,6 @@ namespace {
 #define XBE_RENDER_THREAD 1
 #endif
 constexpr bool kRenderThread = XBE_RENDER_THREAD;
-
-// perf diagnostic: title time inside one XDK draw call, into gpu::g_perf_hle_ns; the clock is read only with XBE_PERF
-struct HleScope {
-    bool on = diag::Perf();
-    std::chrono::steady_clock::time_point t =
-        on ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-    ~HleScope() {
-        if (on)
-            gpu::g_perf_hle_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                               std::chrono::steady_clock::now() - t).count());
-    }
-};
 
 // D3D globals of this build
 constexpr uint32_t kDevice = SYM(D3D_Device);        // the static CDevice, g_pDevice points at it
@@ -121,45 +104,6 @@ constexpr uint32_t kDevPush = XDK_CDevice_Push, kDevThreshold = XDK_CDevice_Push
                    kDevPalettes = XDK_CDevice_Palettes;
 constexpr uint32_t kStageStates = XDK_TextureState_Stage, kStreamSize = XDK_Stream_Size;
 
-<<<<<<< tmnt
-gpu::State g_state;
-// STREET: every write to g_state marks its blocks for the render thread (gpu::g_track_state)
-#define TOUCH(field) gpu::TouchState(g_state, &(field), sizeof(field))
-std::unique_ptr<gpu::Backend> g_backend;
-#ifdef __SWITCH__
-// BREXTREME: every HLE call takes this lock, nearly always on the title thread with nobody else wanting it: libnx's
-// recursive mutex (and before it std::recursive_mutex over pthreads) cost ~4.6 % of that thread on the console. Here
-// one compare-and-swap to take it and a release store to let it go; a thread that finds it held yields until it is free.
-// The owner is the thread's TLS block (tpidrro_el0, as libnx's armGetTls)
-struct HleLock {
-    std::atomic<uintptr_t> owner{0};
-    uint32_t depth = 0;  // the owner's
-    static uintptr_t Self() {
-        uintptr_t t;
-        __asm__("mrs %0, tpidrro_el0" : "=r"(t));
-        return t;
-    }
-    void lock() {
-        const uintptr_t me = Self();
-        if (owner.load(std::memory_order_relaxed) == me) {
-            depth++;
-            return;
-        }
-        for (uintptr_t free = 0; !owner.compare_exchange_weak(free, me, std::memory_order_acquire,
-                                                             std::memory_order_relaxed);
-             free = 0)
-            std::this_thread::yield();
-        depth = 1;
-    }
-    void unlock() {
-        if (--depth == 0) owner.store(0, std::memory_order_release);
-    }
-};
-#else
-using HleLock = std::recursive_mutex;
-#endif
-HleLock g_lock;
-=======
 // The title's D3D_RenderState and D3D_DeferredTextureState are indexed by its build's numbering of the states, g_state
 // and the renderer by the host's (gpu::kRs*, gpu::kTss*: XDK 5849's), and a build's config may number them otherwise
 // (xdk/layout.h). Whatever reads or writes those two arrays maps between the numberings here, and a state one side has
@@ -263,38 +207,59 @@ constexpr auto kRsDeferred =
     MakeRuns<title::kRsComplexFirst - title::kRsDeferredFirst>(kRsMap.host, title::kRsDeferredFirst);
 constexpr auto kTssDeferred = MakeRuns<title::kTssDeferredMax>(kTssMap.host, 0);
 
-// The title's state. g_state is const here: every write goes through Set, Load or Refresh, which mark the 64 byte
-// blocks they write (gpu::State::Mark). The render thread's recorder compares only marked blocks with what it sent,
-// so a write that did not mark would never reach the renderer.
-gpu::State g_state_data;
-const gpu::State& g_state = g_state_data;
+gpu::State g_state;
+// STREET: every write to g_state marks its blocks for the render thread (gpu::g_track_state)
+#define TOUCH(field) gpu::TouchState(g_state, &(field), sizeof(field))
 
-// field = v, marked
+// field = v, marked (the XDK 3925 merge's writers, on tmnt-nx's TOUCH)
 template <typename T>
-void Set(const T& field, const std::type_identity_t<T>& v) {
-    const_cast<T&>(field) = v;
-    g_state.Mark(&field, sizeof(T));
+void Set(T& field, const std::type_identity_t<T>& v) {
+    TOUCH(field);
+    field = v;
 }
 
 // the field's bytes from the title's memory at va, marked
 template <typename T>
-void Load(const T& field, uint32_t va) {
+void Load(T& field, uint32_t va) {
     static_assert(std::is_trivially_copyable_v<T>);
-    std::memcpy(const_cast<T*>(&field), HostPtr(va), sizeof(T));
-    g_state.Mark(&field, sizeof(T));
-}
-
-// n bytes of the title's memory at va over g_state's bytes at p, marked when they differ
-void Refresh(const void* p, uint32_t va, size_t n) {
-    if (!std::memcmp(p, HostPtr(va), n)) return;
-    std::memcpy(const_cast<void*>(p), HostPtr(va), n);
-    g_state.Mark(p, n);
+    TOUCH(field);
+    std::memcpy(&field, HostPtr(va), sizeof(T));
 }
 
 std::unique_ptr<gpu::Backend> g_backend;
-bool g_frame_widened = true;  // gpu::Backend::WidensFrame of the backend CreateBackend made, before any wrapper
-std::recursive_mutex g_lock;
->>>>>>> ff
+#ifdef __SWITCH__
+// BREXTREME: every HLE call takes this lock, nearly always on the title thread with nobody else wanting it: libnx's
+// recursive mutex (and before it std::recursive_mutex over pthreads) cost ~4.6 % of that thread on the console. Here
+// one compare-and-swap to take it and a release store to let it go; a thread that finds it held yields until it is free.
+// The owner is the thread's TLS block (tpidrro_el0, as libnx's armGetTls)
+struct HleLock {
+    std::atomic<uintptr_t> owner{0};
+    uint32_t depth = 0;  // the owner's
+    static uintptr_t Self() {
+        uintptr_t t;
+        __asm__("mrs %0, tpidrro_el0" : "=r"(t));
+        return t;
+    }
+    void lock() {
+        const uintptr_t me = Self();
+        if (owner.load(std::memory_order_relaxed) == me) {
+            depth++;
+            return;
+        }
+        for (uintptr_t free = 0; !owner.compare_exchange_weak(free, me, std::memory_order_acquire,
+                                                             std::memory_order_relaxed);
+             free = 0)
+            std::this_thread::yield();
+        depth = 1;
+    }
+    void unlock() {
+        if (--depth == 0) owner.store(0, std::memory_order_release);
+    }
+};
+#else
+using HleLock = std::recursive_mutex;
+#endif
+HleLock g_lock;
 
 std::unordered_map<uint32_t, std::shared_ptr<gpu::VertexShader>> g_vs;
 std::unordered_map<uint32_t, std::shared_ptr<gpu::PixelShader>> g_ps;
@@ -398,33 +363,24 @@ bool SameWords(const void* a, const void* b, size_t n) {
 }
 
 void SyncDeferred() {
-<<<<<<< tmnt
-    // deferred states live in the title's memory, the inline SetRenderState and SetTextureStageState write them.
-    // BREXTREME: each block compared whole first, it rarely changes between draws: one load and compare per state
+    // deferred states live in the title's memory, the inline SetRenderState and SetTextureStageState write them, in
+    // the build's numbering (kRsDeferred, kTssDeferred: one run each with 5849's).
+    // BREXTREME: each run compared whole first, it rarely changes between draws: one load and compare per state
     // (132 a draw) was 6 % of the title thread on the Switch
-    constexpr uint32_t kRsDeferred = gpu::kRsComplexFirst - gpu::kRsDeferredFirst;
-    static_assert(kRsDeferred * 4 % 8 == 0 && gpu::kTssBumpEnvMat00 * 4 % 8 == 0);
-    if (!SameWords(&G<uint8_t>(kRenderState + gpu::kRsDeferredFirst * 4), &g_state.rs[gpu::kRsDeferredFirst],
-                   kRsDeferred * 4))
-        for (uint32_t i = gpu::kRsDeferredFirst; i < gpu::kRsComplexFirst; i++) {
-            uint32_t v = R32(kRenderState + i * 4);
-            if (v != g_state.rs[i]) TOUCH(g_state.rs[i]), g_state.rs[i] = v;
+    auto refresh = [](uint32_t* host, uint32_t va, uint32_t count) {
+        const size_t bytes = count * 4, even = bytes & ~size_t(7);
+        if (SameWords(&G<uint8_t>(va), host, even) &&
+            (even == bytes || std::memcmp(&G<uint8_t>(va + uint32_t(even)), host + even / 4, 4) == 0))
+            return;
+        for (uint32_t i = 0; i < count; i++) {
+            uint32_t v = R32(va + i * 4);
+            if (v != host[i]) TOUCH(host[i]), host[i] = v;
         }
-    for (int s = 0; s < 4; s++) {
-        const uint32_t stage = kTextureState + s * kStageStates * 4;
-        if (SameWords(&G<uint8_t>(stage), g_state.tss[s].data(), gpu::kTssBumpEnvMat00 * 4)) continue;
-        for (uint32_t i = 0; i < gpu::kTssBumpEnvMat00; i++) {
-            uint32_t v = R32(stage + i * 4);
-            if (v != g_state.tss[s][i]) TOUCH(g_state.tss[s][i]), g_state.tss[s][i] = v;
-        }
-    }
-=======
-    // deferred states live in the title's memory, the inline SetRenderState and SetTextureStageState write them
-    for (const Run& r : kRsDeferred) Refresh(&g_state.rs[r.host], kRenderState + r.title * 4, r.count * 4);
+    };
+    for (const Run& r : kRsDeferred) refresh(&g_state.rs[r.host], kRenderState + r.title * 4, r.count);
     for (uint32_t s = 0; s < 4; s++)
         for (const Run& r : kTssDeferred)
-            Refresh(&g_state.tss[s][r.host], kTextureState + (s * kStageStates + r.title) * 4, r.count * 4);
->>>>>>> ff
+            refresh(&g_state.tss[s][r.host], kTextureState + (s * kStageStates + r.title) * 4, r.count);
 }
 
 float ZScale(const gpu::Surface& zs) {
@@ -432,58 +388,12 @@ float ZScale(const gpu::Surface& zs) {
     return f == 0x2C || f == 0x30 ? 65535.0f : 16777215.0f;
 }
 
-// The widened frame's guest width at app::HostAspect(), 0 when host widening is
-// off. Linux only: the frame target is built this wide (gpu/vulkan.cpp
-// WidenedGuestWidth, the same formula), and everything below centres on it.
-// Windows keeps its AspectWiden-based width in its own backend and its own
-// numbers below, unchanged.
-uint32_t WidenedFrameWidth() {
-#if defined(_WIN32)
-    return 0;
-#else
-    float aspect = app::HostAspect();
-    if (aspect <= 0.0f) return 0;
-    return std::max(g_frame_w, uint32_t(std::lround(float(g_frame_h) * aspect)));
-#endif
-}
-
-// The main frame is drawn wider than the console's so an ultrawide display shows more world. Only the main
-// frame grows, so a pass drawn into an off-screen surface of another size keeps its own centre and its own
-// numbers. The centre moves to the widened frame's centre (this shift, in render target pixels: a supersampled
-// back buffer has SuperSampleScale of them to each pixel of the frame), the 3-D fold's horizontal scale grows
-// with the frame (FrameFoldScale), and the 2-D screen matrix keeps its authored scale so menus and HUD keep
-// their size and only move to the new centre. Hor+, no stretch, vertical field of view untouched. Zero on
-// 16:9, with ultrawide off, or when the backend draws the console's width (gpu::Backend::WidensFrame), and
-// then nothing below it runs.
-float FrameCentreShift() {
-#if defined(_WIN32)
-    if (!g_frame_widened) return 0;
-    float dx = float(std::lround(g_frame_w * app::AspectWiden()) - long(g_frame_w)) * 0.5f;
-#else
-    uint32_t wide_w = WidenedFrameWidth();
-    if (!wide_w) return 0;
-    float dx = (float(wide_w) - float(g_frame_w)) * 0.5f;
-#endif
-    if (dx == 0) return 0;
-    uint32_t w = 0, h = 0;
-    gpu::SurfaceSize(g_state.rt.header ? g_state.rt : g_state.zs, w, h);
-    return w == g_frame_w && h == g_frame_h ? dx * g_state.super_x : 0;
-}
-
-// How much wider the widened frame is than the console's, for the 3-D fold's
-// horizontal scale: the fold maps post-projection NDC to frame pixels, so its
-// scale grows with the frame or the widened world would squeeze back into the
-// console's columns. 1 when widening is off or the current target is not the
-// frame (an off-screen pass keeps its own fold, scale 1 offset 0 included).
-float FrameFoldScale() {
-#if defined(_WIN32)
-    return 1.0f;
-#else
-    uint32_t wide_w = WidenedFrameWidth();
-    if (!wide_w || FrameCentreShift() == 0) return 1.0f;
-    return float(wide_w) / float(g_frame_w);
-#endif
-}
+// Hor+ widening (the FF fork's ultrawide frame, app::AspectWiden/app::HostAspect) is a PC presentation feature the
+// Switch host does not have: the frame is always the console's width, so the centre shift is 0 and the 3-D fold's
+// scale 1. CentreVsConstant and RecentreVsConstants below keep the fork's per-surface bookkeeping (58757ab), which
+// then only records what the title wrote.
+float FrameCentreShift() { return 0; }
+float FrameFoldScale() { return 1.0f; }
 
 // D3DMULTISAMPLE_TYPE: x samples in bits 4 to 7, y in bits 0 to 3, 0x1000 a multisampling type, 0x2000 a supersampling
 // one. The library's mode setup (5558: 0x24FB40) makes the back buffer x by y times the frame and keeps that as its
@@ -551,14 +461,14 @@ void CentreVsConstant(uint32_t r) {
     if (r == kVscFoldScale) {
         float f = FrameFoldScale();
         if (f == 1.0f) return;
-        const float& x = g_state.vsc[r][0];
+        float& x = g_state.vsc[r][0];
         Set(x, g_vsc_raw[r][0] * f);
         return;
     }
     float dx = FrameCentreShift();
     if (dx == 0) return;
     uint32_t i = r == kVscFoldOffset ? 0 : 3;
-    const float& x = g_state.vsc[r][i];
+    float& x = g_state.vsc[r][i];
     Set(x, g_vsc_raw[r][i] + dx);
 }
 
@@ -567,7 +477,7 @@ void RecentreVsConstants() {
     for (uint32_t r : {kVscFoldScale, kVscFoldOffset, kVscScreen}) {
         if (!g_vsc_raw_set[r]) continue;
         uint32_t i = r == kVscScreen ? 3 : 0;
-        const float& x = g_state.vsc[r][i];
+        float& x = g_state.vsc[r][i];
         Set(x, g_vsc_raw[r][i]);  // back to what the title wrote, then centre for the surface now bound
         CentreVsConstant(r);
     }
@@ -593,22 +503,12 @@ bool g_own_constants = false;  // D3DSCM_NORESERVEDCONSTANTS: c-38 and c-37 are 
 // space offset added after the scale. Summed in the library's order, which with a scale of 1 is the frame's own.
 void UpdateViewportConstants() {
     auto& v = g_state.viewport;
-<<<<<<< tmnt
-    TOUCH(g_state.zscale);
-    g_state.zscale = ZScale(g_state.zs);
-    float hw = v.w * 0.5f, hh = v.h * 0.5f;
-    if (!g_own_constants) {
-        gpu::TouchVsc(g_state, 58, 2);
-        g_state.vsc[58] = {hw, -hh, (v.max_z - v.min_z) * g_state.zscale, 0};
-        g_state.vsc[59] = {v.x + g_state.ss_offset_x + hw, v.y + g_state.ss_offset_y + hh, v.min_z * g_state.zscale, 0};
-=======
     Set(g_state.zscale, ZScale(g_state.zs));
     float hw = v.w * 0.5f, hh = v.h * 0.5f, sx = g_state.super_x, sy = g_state.super_y;
     if (!g_own_constants) {
         Set(g_state.vsc[58], {hw * sx * FrameFoldScale(), -hh * sy, (v.max_z - v.min_z) * g_state.zscale, 0});
         Set(g_state.vsc[59], {v.x * sx + g_state.ss_offset_x + hw * sx + FrameCentreShift(),
                               v.y * sy + g_state.ss_offset_y + hh * sy, v.min_z * g_state.zscale, 0});
->>>>>>> ff
     }
     // the viewport as the library's SetViewport stores it, for inlined readers
     if (XDK_CDevice_Viewport != xdk::kUnknown) {
@@ -624,15 +524,9 @@ void UpdateViewportConstants() {
 
 // rs by the host's number; the title's table has it at the build's, unless the build has no such state
 void SetComplex(uint32_t rs, uint32_t v) {
-<<<<<<< tmnt
-    TOUCH(g_state.rs[rs]);
-    g_state.rs[rs] = v;
-    W32(kRenderState + rs * 4, v);
-=======
     Set(g_state.rs[rs], v);
     if (uint32_t at = kRsMap.title[rs]; at != xdk::kAbsent) W32(kRenderState + at * 4, v);
     else LOG_FIRST(8, "d3d: render state %u is not in this build, the title's D3D_RenderState is left alone", rs);
->>>>>>> ff
 }
 
 // The library's default render and texture stage states; its pushes land in the scratch buffer
@@ -676,12 +570,7 @@ void VerticalBlank(X86Context& ctx) {
 
 }  // namespace
 
-<<<<<<< tmnt
 gpu::State& State() { return g_state; }
-=======
-const gpu::State& State() { return g_state; }
-std::recursive_mutex& Lock() { return g_lock; }
->>>>>>> ff
 
 }  // namespace d3d
 
@@ -689,37 +578,6 @@ using namespace d3d;
 
 // device
 
-<<<<<<< tmnt
-HLE_STDCALL(Direct3D_CreateDevice, 6) {
-    XDK_REQUIRE("d3d", XDK_DATA(D3D_Device), XDK_DATA(D3D_pDevice), XDK_DATA(D3D_DirtyFlags),
-                XDK_DATA(D3D_DeferredTextureState), XDK_DATA(D3D_RenderState), XDK_DATA(D3D_Streams),
-                XDK_DATA(D3D_SimpleRenderStateEncode));
-    XDK_REQUIRE("d3d", XDK_KEY(CDevice_Push), XDK_KEY(CDevice_PushThreshold), XDK_KEY(CDevice_BaseVertex),
-                XDK_KEY(CDevice_IndexBuffer), XDK_KEY(CDevice_ZScale), XDK_KEY(CDevice_SuperSampleX),
-                XDK_KEY(CDevice_SuperSampleY), XDK_KEY(CDevice_Transforms), XDK_KEY(CDevice_Textures),
-                XDK_KEY(CDevice_RenderTarget), XDK_KEY(CDevice_Depth), XDK_KEY(CDevice_BackBuffer),
-                XDK_KEY(CDevice_FrontBuffer), XDK_KEY(CDevice_SwapCount), XDK_KEY(CDevice_Size),
-                XDK_KEY(DirtyFlags_Texture), XDK_KEY(TextureState_Stage), XDK_KEY(Stream_Size),
-                XDK_KEY(Stream_Stride), XDK_KEY(Stream_Buffer));
-    std::lock_guard<HleLock> lock(g_lock);
-    uint32_t pp = a[4];  // D3DPRESENT_PARAMETERS
-    uint32_t w = R32(pp), h = R32(pp + 4), fmt = R32(pp + 8), count = std::max<uint32_t>(R32(pp + 12), 1);
-    uint32_t auto_depth = R32(pp + 0x20), depth_fmt = R32(pp + 0x24), interval = R32(pp + 0x30);
-    if (!w) w = 640;
-    if (!h) h = 480;
-    LOGR("d3d: CreateDevice %ux%u format %X buffers %u depth %u format %X interval %X flags %X swap effect %u", w, h,
-         fmt, count, auto_depth, depth_fmt, interval, R32(pp + 0x28), R32(pp + 0x14));
-    std::memset(HostPtr(kDevice), 0, XDK_CDevice_Size);
-    {
-        // sheroes-nx: the console's CreateDevice starts with the identity ramp (see MirrorGamma)
-        uint8_t identity[768];
-        for (int i = 0; i < 768; i++) identity[i] = uint8_t(i & 0xFF);
-        MirrorGamma(identity);
-    }
-    W32(kDevicePtr, kDevice);
-    ScratchPush();
-
-=======
 namespace {
 // Frame surfaces and device fields for one set of presentation parameters, shared by
 // Direct3D_CreateDevice (first creation, device already zeroed by the caller) and
@@ -735,7 +593,6 @@ void SetupPresentation(X86Context& ctx, uint32_t w, uint32_t h, uint32_t fmt, ui
     g_frame_w = w;
     g_frame_h = h;
     SetMultiSampleType(multisample);
->>>>>>> ff
     uint32_t color_fmt = gpu::LinearColorFormat(fmt);
     const uint32_t want_count = std::min<uint32_t>(count + 1, 3);
     static uint32_t pres_w = 0, pres_h = 0, pres_fmt = 0, pres_count = 0, pres_auto_depth = 0, pres_depth_fmt = 0;
@@ -755,20 +612,16 @@ void SetupPresentation(X86Context& ctx, uint32_t w, uint32_t h, uint32_t fmt, ui
     if (!g_backend) {
         g_backend = gpu::CreateBackend();
         if (!g_backend->Init(w, h)) LOGE("d3d: renderer init failed");
-        g_frame_widened = g_backend->WidensFrame();
         if (kRenderThread) g_backend = gpu::CreateThreadedBackend(std::move(g_backend));
     }
-<<<<<<< tmnt
-    g_state = gpu::State{};
-    gpu::TouchAllState();
-    g_state.viewport = {0, 0, w, h, 0.0f, 1.0f};
-=======
     // CreateDevice starts from a clean slate; Reset (like the guest body, which only
     // recreates the surfaces, re-points the target and clears) keeps the bound
     // shaders, streams and textures, so only the targets and viewport move.
-    if (fresh) g_state_data = gpu::State{};  // every block marked
+    if (fresh) {
+        g_state = gpu::State{};
+        gpu::TouchAllState();
+    }
     Set(g_state.viewport, {0, 0, w, h, 0.0f, 1.0f});
->>>>>>> ff
     SetDev(kDevRenderTarget, g_buffers[1]);
     SetDev(kDevDepth, g_depth);
     // the frame buffer pointers, where the device has them: 3925's holds the surfaces themselves, which a pointer
@@ -796,16 +649,9 @@ void SetupPresentation(X86Context& ctx, uint32_t w, uint32_t h, uint32_t fmt, ui
         if (!started) StartHostThread("vertical blank", VerticalBlank);
         started = true;
     }
-<<<<<<< tmnt
-    TOUCH(g_state.rt);
-    TOUCH(g_state.zs);
-    g_state.rt = SurfaceOf(g_buffers[1]);
-    g_state.zs = SurfaceOf(g_depth);
-=======
     Set(g_state.rt, SurfaceOf(g_buffers[1]));
     Set(g_state.zs, SurfaceOf(g_depth));
     UpdateSuperSample();
->>>>>>> ff
     UpdateViewportConstants();
     if (fresh) ApplyDefaultStates(ctx);
 }
@@ -821,15 +667,21 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
                 XDK_KEY(CDevice_RenderTarget), XDK_KEY(CDevice_Depth), XDK_KEY(CDevice_SwapCount),
                 XDK_KEY(CDevice_Size), XDK_KEY(DirtyFlags_Texture), XDK_KEY(TextureState_Stage),
                 XDK_KEY(Stream_Size), XDK_KEY(Stream_Stride), XDK_KEY(Stream_Buffer));
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    std::lock_guard<HleLock> lock(g_lock);
     uint32_t pp = a[4];  // D3DPRESENT_PARAMETERS
     uint32_t w = R32(pp), h = R32(pp + 4), fmt = R32(pp + 8), count = std::max<uint32_t>(R32(pp + 12), 1);
     uint32_t auto_depth = R32(pp + 0x20), depth_fmt = R32(pp + 0x24), interval = R32(pp + 0x30);
     if (!w) w = 640;
     if (!h) h = 480;
-    LOGI("d3d: CreateDevice %ux%u format %X buffers %u multisample %X depth %u format %X interval %X flags %X", w, h, fmt,
-         count, R32(pp + 0x10), auto_depth, depth_fmt, interval, R32(pp + 0x28));
+    LOGR("d3d: CreateDevice %ux%u format %X buffers %u multisample %X depth %u format %X interval %X flags %X swap "
+         "effect %u", w, h, fmt, count, R32(pp + 0x10), auto_depth, depth_fmt, interval, R32(pp + 0x28), R32(pp + 0x14));
     std::memset(HostPtr(kDevice), 0, XDK_CDevice_Size);
+    {
+        // sheroes-nx: the console's CreateDevice starts with the identity ramp (see MirrorGamma)
+        uint8_t identity[768];
+        for (int i = 0; i < 768; i++) identity[i] = uint8_t(i & 0xFF);
+        MirrorGamma(identity);
+    }
     W32(kDevicePtr, kDevice);
     ScratchPush();
     SetupPresentation(ctx, w, h, fmt, count, R32(pp + 0x10), auto_depth, depth_fmt, true);
@@ -845,7 +697,7 @@ HLE_STDCALL(D3DDevice_Release, 0) { return 1; }
 // has no miniport, so it applies the parameters to its own device state instead, through
 // the same SetupPresentation path as CreateDevice, and returns S_OK.
 HLE_STDCALL(D3DDevice_Reset, 1) {
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    std::lock_guard<HleLock> lock(g_lock);
     uint32_t pp = a[0];  // D3DPRESENT_PARAMETERS
     if (!pp) return 0x88760869;  // D3DERR_INVALIDCALL
     uint32_t w = R32(pp), h = R32(pp + 4), fmt = R32(pp + 8), count = std::max<uint32_t>(R32(pp + 12), 1);
@@ -912,13 +764,8 @@ HLE_WRAP(Lock2DSurface, 6) {
     if (a[5] & 0x40) W32(ctx.esp + 0x18, a[5] & ~0x40u);
 #endif
     if ((a[5] & 0x20) && res && g_backend) {  // D3DLOCK_NOOVERWRITE
-<<<<<<< tmnt
         std::lock_guard<HleLock> lock(g_lock);
         g_backend->SyncLate(mem::VirtualFromPhysical(R32(res + 4)));
-=======
-        std::lock_guard<std::recursive_mutex> lock(g_lock);
-        g_backend->SyncLate(mem::VirtualFromPhysical(R32(res + 4)), SurfaceBytes(res));
->>>>>>> ff
     }
 }
 HLE_STDCALL(D3DResource_BlockUntilNotBusy, 1) {
@@ -977,25 +824,9 @@ HLE_STDCALL(D3D_MakeRequestedSpace, 2) {
 // tmnt-nx: a refresh after the previous call's, not one more on top of the refresh a Swap waited for; the film
 // loop calls both every pass and ran at half the screen's rate
 HLE_STDCALL(D3DDevice_BlockUntilVerticalBlank, 0) {
-<<<<<<< tmnt
     static auto last = std::chrono::steady_clock::now() - std::chrono::milliseconds(16);
     std::this_thread::sleep_until(last + std::chrono::milliseconds(16));
     last = std::chrono::steady_clock::now();
-=======
-    // Wait for the blank the title is actually counting, not a fixed sleep. 16 ms is neither the
-    // 16.667 ms period nor in phase with it, so a frame that finished just after one blank waited
-    // past the next and the title locked to half the refresh.
-    if (!kVBlank) {
-        std::this_thread::sleep_for(std::chrono::microseconds(16667));
-        return 0;
-    }
-    const uint32_t start = Dev(XDK_CDevice_VBlankCount);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(34);
-    while (Dev(XDK_CDevice_VBlankCount) == start) {
-        if (std::chrono::steady_clock::now() >= deadline) break;  // the thread is not running: never hang
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
-    }
->>>>>>> ff
     return 0;
 }
 HLE_STDCALL(D3DDevice_SetFlickerFilter, 1) { return 0; }
@@ -1172,17 +1003,6 @@ HLE_STDCALL(D3DDevice_SetRenderTarget, 2) {
     AddRef(ctx, zs);
     Release(ctx, old_rt);
     Release(ctx, old_zs);
-<<<<<<< tmnt
-    TOUCH(g_state.rt);
-    TOUCH(g_state.zs);
-    g_state.rt = SurfaceOf(rt);
-    g_state.zs = SurfaceOf(zs);
-    // SetRenderTarget resets the viewport to the whole target
-    uint32_t w, h;
-    gpu::SurfaceSize(g_state.rt, w, h);
-    TOUCH(g_state.viewport);
-    g_state.viewport = {0, 0, w, h, 0.0f, 1.0f};
-=======
     Set(g_state.rt, SurfaceOf(rt));
     Set(g_state.zs, SurfaceOf(zs));
     UpdateSuperSample();
@@ -1191,7 +1011,6 @@ HLE_STDCALL(D3DDevice_SetRenderTarget, 2) {
     uint32_t w, h;
     gpu::SurfaceSize(g_state.rt, w, h);
     Set(g_state.viewport, {0, 0, w, h, 0.0f, 1.0f});
->>>>>>> ff
     UpdateViewportConstants();
     return 0;
 }
@@ -1238,16 +1057,12 @@ HLE_STDCALL(D3DDevice_GetDepthStencilSurface, 1) {
 namespace {
 std::atomic<uint32_t> g_presents{0};
 
-<<<<<<< tmnt
-HLE_STDCALL(D3DDevice_Swap, 1) {
+// One frame to the window, shared by D3DDevice_Swap and XDK 3925's D3DDevice_Present (name, for the log): the gamma
+// ramp left pending, the back buffer shown, the frame buffers' memory rotated, the swap count incremented and returned.
+uint32_t PresentFrame(const char* name, uint32_t flags) {
     static unsigned boot_swaps = 0;
     const bool trace_boot = std::getenv("SHADOW_CAPTURE_BOOT") && boot_swaps++ < 120;
     if (trace_boot) LOGR("SHADOW swap: enter");
-=======
-// One frame to the window, shared by D3DDevice_Swap and XDK 3925's D3DDevice_Present (name, for the log): the gamma
-// ramp left pending, the back buffer shown, the frame buffers' memory rotated, the swap count incremented and returned.
-uint32_t PresentFrame(const char* name) {
->>>>>>> ff
     app::SplashFirstFrame();
     if (trace_boot) LOGR("SHADOW swap: splash complete");
     // handed over from the previous instance: the window opens on the second frame, the first picture with
@@ -1261,7 +1076,7 @@ uint32_t PresentFrame(const char* name) {
     }
     std::lock_guard<HleLock> lock(g_lock);
     g_presents++;
-<<<<<<< tmnt
+    LOG_FIRST(8, "d3d: %s %u", name, g_presents.load());
     // pacing: a frame of the title thread (swap to swap) over 50 ms, the game's own time included; the render thread's
     // presents are logged apart (deko.cpp), so a hitch says which side it came from
     {
@@ -1294,14 +1109,11 @@ uint32_t PresentFrame(const char* name) {
     }
     static uint32_t last_flags = ~0u;
     static unsigned flag_reports = 0;
-    if (a[0] != last_flags && flag_reports < 16) {
-        last_flags = a[0];
+    if (flags != last_flags && flag_reports < 16) {
+        last_flags = flags;
         ++flag_reports;
-        LOGR("d3d: Swap flags %X from swap %u", a[0], g_presents.load());
+        LOGR("d3d: %s flags %X from swap %u", name, flags, g_presents.load());
     }
-=======
-    LOG_FIRST(8, "d3d: %s %u", name, g_presents.load());
->>>>>>> ff
     // the kept display is shown until the title presents its own
     kernel::SetSavedDataAddress(0);
     // the ramp an inlined SetGammaRamp left for the vertical blank that shows this swap
@@ -1335,7 +1147,6 @@ uint32_t PresentFrame(const char* name) {
     }
     W32(g_buffers[0] + 4, data);
     W32(g_buffers[0] + 8, lk);
-<<<<<<< tmnt
     if (gpu::g_swap_keeps_back_buffer && g_backend && g_buffer_count > 1) {
         // the frame just shown, wherever its memory went, into the new back buffer
         for (uint32_t i = 0; i < g_buffer_count; i++)
@@ -1344,25 +1155,21 @@ uint32_t PresentFrame(const char* name) {
                 break;
             }
     }
-    TOUCH(g_state.rt);  // the same header, its memory rotated
-    g_state.rt = SurfaceOf(Dev(kDevRenderTarget));
-=======
-    Set(g_state.rt, SurfaceOf(Dev(kDevRenderTarget)));
+    Set(g_state.rt, SurfaceOf(Dev(kDevRenderTarget)));  // the same header, its memory rotated
     RecentreVsConstants();
->>>>>>> ff
     uint32_t n = Dev(kDevSwapCount) + 1;
     SetDev(kDevSwapCount, n);
     return n;
 }
 }  // namespace
 
-HLE_STDCALL(D3DDevice_Swap, 1) { return PresentFrame("Swap"); }
+HLE_STDCALL(D3DDevice_Swap, 1) { return PresentFrame("Swap", a[0]); }
 
 // Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion), how XDK 3925 presents: it has no Swap. The
 // same frame as Swap's, the arguments ignored as Swap's flags are, and S_OK, the HRESULT the library's own body
 // leaves in eax whenever no display mode change is pending.
 HLE_STDCALL(D3DDevice_Present, 4) {
-    PresentFrame("Present");
+    PresentFrame("Present", 0);
     return 0;
 }
 
@@ -1382,47 +1189,24 @@ HLE_STDCALL(D3DDevice_CopyRects, 5) {
 HLE_STDCALL(D3DDevice_SetViewport, 1) {
     std::lock_guard<HleLock> lock(g_lock);
     uint32_t v = a[0];
-<<<<<<< tmnt
     // STREET XBE 00537DD8 tests EBP, 00537DE1 jumps to the common
     // update at 00537FC3 when null; preserve the existing viewport.
-    TOUCH(g_state.viewport);
-    TOUCH(g_state.scissor_count);
-    if (v)
-    g_state.viewport = {R32(v), R32(v + 4), R32(v + 8), R32(v + 12), GF(v + 16), GF(v + 20)};
-    g_state.scissor_count = 0;
-=======
-    Set(g_state.viewport, {R32(v), R32(v + 4), R32(v + 8), R32(v + 12), GF(v + 16), GF(v + 20)});
+    if (v) Set(g_state.viewport, {R32(v), R32(v + 4), R32(v + 8), R32(v + 12), GF(v + 16), GF(v + 20)});
     Set(g_state.scissor_count, 0);
->>>>>>> ff
     UpdateViewportConstants();
     return 0;
 }
 
 HLE_STDCALL(D3DDevice_SetScissors, 3) {
-<<<<<<< tmnt
     std::lock_guard<HleLock> lock(g_lock);
-    TOUCH(g_state.scissor_count);
-    TOUCH(g_state.scissors);
-    g_state.scissor_count = std::min<uint32_t>(a[0], 8);
-    for (uint32_t i = 0; i < g_state.scissor_count * 4; i++) g_state.scissors[i] = R32(a[2] + i * 4);
-=======
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
     Set(g_state.scissor_count, std::min<uint32_t>(a[0], 8));
     for (uint32_t i = 0; i < g_state.scissor_count * 4; i++) Set(g_state.scissors[i], R32(a[2] + i * 4));
->>>>>>> ff
     return 0;
 }
 
 HLE_STDCALL(D3DDevice_SetScreenSpaceOffset, 2) {
-<<<<<<< tmnt
-    TOUCH(g_state.ss_offset_x);
-    TOUCH(g_state.ss_offset_y);
-    g_state.ss_offset_x = ArgF(a, 0);
-    g_state.ss_offset_y = ArgF(a, 1);
-=======
     Set(g_state.ss_offset_x, ArgF(a, 0));
     Set(g_state.ss_offset_y, ArgF(a, 1));
->>>>>>> ff
     UpdateViewportConstants();
     return 0;
 }
@@ -1446,12 +1230,7 @@ HLE_STDCALL(D3DDevice_SetBackBufferScale, 2) {
 
 HLE_FASTCALL(D3DDevice_SetRenderState_Simple, 0) {
     uint32_t method = a[0] & 0x1FFC, value = a[1];
-<<<<<<< tmnt
-    gpu::TouchSimple(g_state, method >> 2);
-    g_state.simple[method >> 2] = value;
-=======
     Set(g_state.simple[method >> 2], value);
->>>>>>> ff
     return 0;
 }
 
@@ -1459,12 +1238,7 @@ HLE_STDCALL(D3DDevice_SetRenderStateNotInline, 2) {
     uint32_t rs = a[0], v = a[1];  // rs by the build's number
     if (rs < title::kRsDeferredFirst) {
         uint32_t method = R32(kSimpleEncode + rs * 4) & 0x1FFC;
-<<<<<<< tmnt
-        gpu::TouchSimple(g_state, method >> 2);
-        g_state.simple[method >> 2] = v;
-=======
         Set(g_state.simple[method >> 2], v);
->>>>>>> ff
         W32(kRenderState + rs * 4, v);  // titles read their states back from the library's table
     } else if (rs < title::kRsMax) {
         if (uint32_t host = kRsMap.host[rs]; host != xdk::kAbsent) {
@@ -1514,26 +1288,6 @@ COMPLEX_STATE(RopZRead, gpu::kRsRopZRead)
 COMPLEX_STATE(DoNotCullUncompressed, gpu::kRsDoNotCullUncompressed)
 
 HLE_STDCALL(D3DDevice_SetTextureState_TexCoordIndex, 2) {
-<<<<<<< tmnt
-    TOUCH(g_state.tss[a[0] & 3]);
-    g_state.tss[a[0] & 3][gpu::kTssTexCoordIndex] = a[1];
-    W32(kTextureState + ((a[0] & 3) * kStageStates + gpu::kTssTexCoordIndex) * 4, a[1]);
-    return 0;
-}
-HLE_STDCALL(D3DDevice_SetTextureState_BumpEnv, 3) {
-    TOUCH(g_state.tss[a[0] & 3]);
-    if (a[1] >= gpu::kTssBumpEnvMat00 && a[1] <= gpu::kTssBumpEnvLOffset) g_state.tss[a[0] & 3][a[1]] = a[2];
-    return 0;
-}
-HLE_STDCALL(D3DDevice_SetTextureState_BorderColor, 2) {
-    TOUCH(g_state.tss[a[0] & 3]);
-    g_state.tss[a[0] & 3][gpu::kTssBorderColor] = a[1];
-    return 0;
-}
-HLE_STDCALL(D3DDevice_SetTextureState_ColorKeyColor, 2) {
-    TOUCH(g_state.tss[a[0] & 3]);
-    g_state.tss[a[0] & 3][gpu::kTssColorKeyColor] = a[1];
-=======
     constexpr uint32_t type = kTssMap.title[gpu::kTssTexCoordIndex];  // the build's
     uint32_t stage = a[0] & 3;
     Set(g_state.tss[stage][gpu::kTssTexCoordIndex], a[1]);
@@ -1551,19 +1305,13 @@ HLE_STDCALL(D3DDevice_SetTextureState_BorderColor, 2) {
 }
 HLE_STDCALL(D3DDevice_SetTextureState_ColorKeyColor, 2) {
     Set(g_state.tss[a[0] & 3][gpu::kTssColorKeyColor], a[1]);
->>>>>>> ff
     return 0;
 }
 HLE_STDCALL(D3DDevice_SetTextureStageStateNotInline, 3) {
     uint32_t stage = a[0] & 3, type = a[1], v = a[2];  // type by the build's number
     if (type < gpu::kTssCount) {
-<<<<<<< tmnt
-        TOUCH(g_state.tss[stage][type]);
-        g_state.tss[stage][type] = v;
-=======
         if (uint32_t host = kTssMap.host[type]; host != xdk::kAbsent) Set(g_state.tss[stage][host], v);
         else LOG_FIRST(8, "d3d: texture stage state %u of this build has no host meaning, it is only stored", type);
->>>>>>> ff
         W32(kTextureState + (stage * kStageStates + type) * 4, v);
     }
     return 0;
@@ -1576,22 +1324,12 @@ HLE_STDCALL(D3DDevice_SetTransform, 2) {
     if (t >= 10) return 0;
     std::memcpy(HostPtr(kDevice + kDevTransforms + t * 64), HostPtr(a[1]), 64);
     uint32_t pc = t < 2 ? t + 2 : t < 6 ? t + 14 : t + 250;
-<<<<<<< tmnt
-    TOUCH(g_state.transforms[pc]);
-    std::memcpy(g_state.transforms[pc].data(), HostPtr(a[1]), 64);
-=======
     Load(g_state.transforms[pc], a[1]);
->>>>>>> ff
     return 0;
 }
 
 HLE_STDCALL(D3DDevice_SetMaterial, 1) {
-<<<<<<< tmnt
-    TOUCH(g_state.material);
-    std::memcpy(g_state.material.data(), HostPtr(a[0]), 17 * 4);
-=======
     Load(g_state.material, a[0]);
->>>>>>> ff
     return 0;
 }
 
@@ -1599,27 +1337,15 @@ HLE_STDCALL(D3DDevice_SetMaterial, 1) {
 HLE_WRAP(D3DDevice_SetLight, 2) {
     uint32_t i = a[0], l = a[1];
     if (i < 8 && l) {
-<<<<<<< tmnt
         std::lock_guard<HleLock> lock(g_lock);
-        TOUCH(g_state.lights[i]);
-        std::memcpy(g_state.lights[i].data(), HostPtr(l), 26 * 4);
-=======
-        std::lock_guard<std::recursive_mutex> lock(g_lock);
         Load(g_state.lights[i], l);
->>>>>>> ff
     }
 }
 HLE_WRAP(D3DDevice_LightEnable, 2) {
     uint32_t i = a[0], on = a[1];
     if (i < 8) {
-<<<<<<< tmnt
         std::lock_guard<HleLock> lock(g_lock);
-        TOUCH(g_state.light_enable);
-        g_state.light_enable = on ? g_state.light_enable | 1u << i : g_state.light_enable & ~(1u << i);
-=======
-        std::lock_guard<std::recursive_mutex> lock(g_lock);
         Set(g_state.light_enable, on ? g_state.light_enable | 1u << i : g_state.light_enable & ~(1u << i));
->>>>>>> ff
     }
 }
 
@@ -1633,12 +1359,7 @@ HLE_STDCALL(D3DDevice_SetTexture, 2) {
     AddRef(ctx, tex);
     SetDev(kDevTextures + stage * 4, tex);
     Release(ctx, old);
-<<<<<<< tmnt
-    TOUCH(g_state.textures[stage]);
-    g_state.textures[stage] = tex;
-=======
     Set(g_state.textures[stage], tex);
->>>>>>> ff
     W32(kDirtyFlags, R32(kDirtyFlags) | XDK_DirtyFlags_Texture);
     return 0;
 }
@@ -1653,12 +1374,7 @@ HLE_STDCALL(D3DDevice_SetPalette, 2) {
     AddRef(ctx, pal);
     SetDev(kDevPalettes + stage * 4, pal);
     Release(ctx, old);
-<<<<<<< tmnt
-    TOUCH(g_state.palettes[stage]);
-    g_state.palettes[stage] = pal;
-=======
     Set(g_state.palettes[stage], pal);
->>>>>>> ff
     return 0;
 }
 
@@ -1674,12 +1390,7 @@ HLE_FASTCALL(D3DDevice_SwitchTexture, 1) {
     if (cur && cur != h) std::memcpy(HostPtr(h), HostPtr(cur), 20);
     W32(h + 4, a[1]);
     W32(h + 12, a[2]);
-<<<<<<< tmnt
-    TOUCH(g_state.textures[stage]);  // the same header, new fields
-    g_state.textures[stage] = h;
-=======
     Set(g_state.textures[stage], h);
->>>>>>> ff
     return 0;
 }
 
@@ -1691,12 +1402,7 @@ HLE_STDCALL(D3DDevice_SetStreamSource, 3) {
     W32(kStreams + n * kStreamSize + XDK_Stream_Stride, stride);
     W32(kStreams + n * kStreamSize + XDK_Stream_Buffer, vb);
     Release(ctx, old);
-<<<<<<< tmnt
-    TOUCH(g_state.streams[n]);
-    g_state.streams[n] = {vb, stride};
-=======
     Set(g_state.streams[n], {vb, stride});
->>>>>>> ff
     return 0;
 }
 
@@ -1710,18 +1416,9 @@ HLE_STDCALL(D3DDevice_SetIndices, 2) {
     SetDev(kDevIndexBuffer, ib);
     SetDev(kDevBaseVertex, a[1]);
     Release(ctx, old);
-<<<<<<< tmnt
-    TOUCH(g_state.index_buffer);
-    TOUCH(g_state.index_data);
-    TOUCH(g_state.base_vertex);
-    g_state.index_buffer = ib;
-    g_state.index_data = ib ? R32(ib + 4) : 0;
-    g_state.base_vertex = a[1];
-=======
     Set(g_state.index_buffer, ib);
     Set(g_state.index_data, ib ? R32(ib + 4) : 0);
     Set(g_state.base_vertex, a[1]);
->>>>>>> ff
     return 0;
 }
 
@@ -1782,31 +1479,21 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
     std::lock_guard<HleLock> lock(g_lock);
     Walk(Dev(kDevPush)); // Queued vertices retain the declaration used when submitted.
     uint32_t h = a[0];
-<<<<<<< tmnt
     // STREET native SetVertexShader at 0053A134 stores the handle at device+0798.
     XDK_REQUIRE("d3d", XDK_KEY(CDevice_VertexShader));
     SetDev(XDK_CDevice_VertexShader + 4, h);
-    TOUCH(g_state.vs_handle);
-    g_state.vs_handle = h;
-    g_state.vs = nullptr;
-=======
     Set(g_state.vs_handle, h);
     Set(g_state.vs, nullptr);
->>>>>>> ff
     if (h & 1) {
         auto it = g_vs.find(h);
         if (it != g_vs.end()) {
             Set(g_state.vs, it->second);
             // constants declared with the shader load when it is selected
             for (auto& [reg, v] : it->second->constants)
-<<<<<<< tmnt
-                if (reg < 192) gpu::TouchVsc(g_state, reg), g_state.vsc[reg] = v;
-=======
                 if (reg < kVscCount) {
                     Set(g_state.vsc[reg], v);
                     CentreVsConstant(reg);
                 }
->>>>>>> ff
         } else {
             LOG_FIRST(8, "d3d: SetVertexShader with unknown handle %08X", h);
         }
@@ -1814,7 +1501,8 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
     return 0;
 }
 
-<<<<<<< tmnt
+// (register, source) in ecx/edx, no stack argument in every build's signature (5849, 5558, 3925: ret 0). The FF
+// fork's three argument form (185057b) was for an engine writer misnamed as this; the title links none of it.
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1Fast, 0) {
     // Shadow-nx: constants pushed raw before this call land first, as on the console (ApplyConstantMethod)
     if (Dev(kDevPush) != g_walk) {
@@ -1822,19 +1510,10 @@ HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1Fast, 0) {
         Walk(Dev(kDevPush));
     }
     uint32_t reg = a[0];
-    gpu::TouchVsc(g_state, reg);
-    if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
-=======
-// (register, source, dword count) in ecx/edx/stack: the guest original also copies
-// the data into the fast-constant scratch at 0x259AE0 before tail-calling
-// SetVertexShaderConstantNotInlineFast; the host only needs its own constant copy.
-HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1Fast, 1) {
-    uint32_t reg = a[0], src = a[1], dwords = a[2];
-    for (uint32_t i = 0; i < dwords / 4 && reg + i < kVscCount; i++) {
-        Load(g_state.vsc[reg + i], src + i * 16);
-        CentreVsConstant(reg + i);
+    if (reg < kVscCount) {
+        Load(g_state.vsc[reg], a[1]);
+        CentreVsConstant(reg);
     }
->>>>>>> ff
     return 0;
 }
 
@@ -1844,15 +1523,10 @@ HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1, 0) {
         Walk(Dev(kDevPush));
     }
     uint32_t reg = a[0];
-<<<<<<< tmnt
-    gpu::TouchVsc(g_state, reg);
-    if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
-=======
     if (reg < kVscCount) {
         Load(g_state.vsc[reg], a[1]);
         CentreVsConstant(reg);
     }
->>>>>>> ff
     return 0;
 }
 
@@ -1862,15 +1536,10 @@ HLE_FASTCALL(D3DDevice_SetVertexShaderConstant4, 0) {
         Walk(Dev(kDevPush));
     }
     uint32_t reg = a[0], src = a[1];
-<<<<<<< tmnt
-    gpu::TouchVsc(g_state, reg, 4);
-    for (uint32_t i = 0; i < 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
-=======
     for (uint32_t i = 0; i < 4 && reg + i < kVscCount; i++) {
         Load(g_state.vsc[reg + i], src + i * 16);
         CentreVsConstant(reg + i);
     }
->>>>>>> ff
     return 0;
 }
 
@@ -1880,15 +1549,10 @@ HLE_FASTCALL(D3DDevice_SetVertexShaderConstantNotInlineFast, 1) {
         Walk(Dev(kDevPush));
     }
     uint32_t reg = a[0], src = a[1], dwords = a[2];
-<<<<<<< tmnt
-    gpu::TouchVsc(g_state, reg, dwords / 4);
-    for (uint32_t i = 0; i < dwords / 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
-=======
     for (uint32_t i = 0; i < dwords / 4 && reg + i < kVscCount; i++) {
         Load(g_state.vsc[reg + i], src + i * 16);
         CentreVsConstant(reg + i);
     }
->>>>>>> ff
     return 0;
 }
 
@@ -2006,13 +1670,8 @@ HLE_STDCALL(D3DDevice_DeletePixelShader, 1) {
 }
 
 HLE_STDCALL(D3DDevice_SetPixelShader, 1) {
-<<<<<<< tmnt
     std::lock_guard<HleLock> lock(g_lock);
-    g_state.ps = nullptr;
-=======
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
     Set(g_state.ps, nullptr);
->>>>>>> ff
     if (!a[0]) return 0;
     auto it = g_ps.find(a[0]);
     if (it != g_ps.end()) {
@@ -2034,14 +1693,7 @@ HLE_STDCALL(D3DDevice_SetPixelShader, 1) {
     }
     // the definition loads the combiner state like the XDK pushes it
     const uint32_t* d = g_state.ps->def;
-<<<<<<< tmnt
-    auto put = [&](uint32_t method, uint32_t v) {
-        gpu::TouchSimple(g_state, method >> 2);
-        g_state.simple[method >> 2] = v;
-    };
-=======
     auto put = [](uint32_t method, uint32_t v) { Set(g_state.simple[method >> 2], v); };
->>>>>>> ff
     for (int i = 0; i < 8; i++) {
         put(gpu::kMPsAlphaInputs + i * 4, d[0 + i]);
         put(gpu::kMPsConstant0 + i * 4, d[10 + i]);
@@ -2065,45 +1717,25 @@ HLE_STDCALL(D3DDevice_SetPixelShader, 1) {
 HLE_STDCALL(D3DDevice_SetPixelShaderConstant, 3) {
     std::lock_guard<HleLock> lock(g_lock);
     uint32_t reg = a[0], src = a[1], n = a[2];
-<<<<<<< tmnt
     TOUCH(g_state.psc);
     for (uint32_t i = 0; i < n && reg + i < 16; i++) std::memcpy(g_state.psc[reg + i].data(), HostPtr(src + i * 16), 16);
     gpu::ApplyPixelConstants(g_state, reg, n);
-=======
-    for (uint32_t i = 0; i < n && reg + i < 16; i++) Load(g_state.psc[reg + i], src + i * 16);
-    gpu::ApplyPixelConstants(g_state_data, reg, n);
-    // what it may write: the combiner constants, eight at kMPsConstant0 then eight at kMPsConstant1, and the final two
-    g_state.Mark(&g_state.simple[gpu::kMPsConstant0 >> 2], gpu::kMPsConstant1 + 8 * 4 - gpu::kMPsConstant0);
-    g_state.Mark(&g_state.simple[gpu::kMPsFinalConstant0 >> 2], gpu::kMPsFinalConstant1 + 4 - gpu::kMPsFinalConstant0);
->>>>>>> ff
     return 0;
 }
 
 // drawing
 
 HLE_STDCALL(D3DDevice_DrawVertices, 3) {
-<<<<<<< tmnt
     std::lock_guard<HleLock> lock(g_lock);
     Walk(Dev(kDevPush));  // a visibility test begun since the last draw counts this one
-=======
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
-    HleScope hle;
-    Walk(Dev(kDevPush));  // constants/attributes pushed inline since the last drain apply to this draw
->>>>>>> ff
     SyncDeferred();
     if (g_backend) g_backend->Draw(g_state, a[0], a[1], a[2], nullptr);
     return 0;
 }
 
 HLE_STDCALL(D3DDevice_DrawIndexedVertices, 3) {
-<<<<<<< tmnt
     std::lock_guard<HleLock> lock(g_lock);
     Walk(Dev(kDevPush));
-=======
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
-    HleScope hle;
-    Walk(Dev(kDevPush));  // constants/attributes pushed inline since the last drain apply to this draw
->>>>>>> ff
     SyncDeferred();
     const uint8_t* indices = a[2] ? static_cast<const uint8_t*>(HostPtr(a[2])) : nullptr;
     if (g_backend) g_backend->Draw(g_state, a[0], 0, a[1], indices);
@@ -2143,17 +1775,9 @@ void DrawUp(uint32_t prim, uint32_t count, const void* vertices, uint32_t stride
     Walk(Dev(kDevPush));  // constants/attributes pushed inline since the last drain apply to this draw
     SyncDeferred();
     auto stream = g_state.streams[0];
-<<<<<<< tmnt
-    TOUCH(g_state.streams[0]);
-    g_state.streams[0] = {UpVertices(vertices, count * stride), stride};
-    g_backend->Draw(g_state, prim, 0, count, nullptr);
-    TOUCH(g_state.streams[0]);
-    g_state.streams[0] = stream;
-=======
     Set(g_state.streams[0], {UpVertices(vertices, count * stride), stride});
     g_backend->Draw(g_state, prim, 0, count, nullptr);
     Set(g_state.streams[0], stream);
->>>>>>> ff
 }
 
 // bytes per vertex of the bound format: stream 0 of the FVF or of the shader's declaration
@@ -2190,7 +1814,9 @@ void ApplyVisibilityMethod(uint32_t m, uint32_t v) {
 // into the push buffer for the skinned characters' ambient (register 5, c-91) and material colour (register 0xBF,
 // c95). Unread they stayed 0 and Shadow drew black (PC capture 2026-11-16: c-91 = 0 0 0 1, oD0 = c95 * light).
 // The load sets the register; every 4 data dwords fill it and move to the next one, whatever the method offset.
-uint32_t g_const_reg = 0, g_const_comp = 0;
+// the load register is the one the packet path in Walk follows (g_vsc_reg): one register, whichever way it is written
+uint32_t& g_const_reg = g_vsc_reg;
+uint32_t g_const_comp = 0;
 bool ApplyConstantMethod(uint32_t m, uint32_t v) {
     if (m == 0x1EA4) {
         g_const_reg = v;
@@ -2247,26 +1873,26 @@ void EndPrimitive() {
     for (uint32_t v = 0; v < count; v++)
         for (uint32_t s = 0; s < 16; s++)
             if (g_im_mask >> s & 1) packed.insert(packed.end(), &g_im_vertices[v * 64 + s * 4], &g_im_vertices[v * 64 + s * 4] + 4);
-<<<<<<< tmnt
-    g_state.vs = m.vs;
-    TOUCH(g_state.vs_handle);
-    g_state.vs_handle = handle | 1;
-    DrawUp(prim, count, packed.data(), m.vs->stream_stride[0]);
-    g_state.vs = bound;
-    TOUCH(g_state.vs_handle);
-    g_state.vs_handle = handle;
-=======
     Set(g_state.vs, m.vs);
     Set(g_state.vs_handle, handle | 1);
     DrawUp(prim, count, packed.data(), m.vs->stream_stride[0]);
     Set(g_state.vs, bound);
     Set(g_state.vs_handle, handle);
->>>>>>> ff
 }
 
-// reads the commands pushed since the last call: vertex data between a begin and an end is drawn, visibility tests
-// are run, the rest is skipped
+void WalkCommands(uint32_t end);
+// reads the commands pushed since the last call. DrawUp walks first (the FF fork's 185057b) and EndPrimitive draws
+// through DrawUp from inside a walk, which must not read the same commands again: a walk in progress is left alone
 void Walk(uint32_t end) {
+    static bool walking = false;
+    if (walking) return;
+    walking = true;
+    WalkCommands(end);
+    walking = false;
+}
+
+// vertex data between a begin and an end is drawn, visibility tests are run, the rest is skipped
+void WalkCommands(uint32_t end) {
     if (!g_walk || end < g_walk || end > g_scratch_push + g_scratch_size) return;
     for (uint32_t p = g_walk; p + 4 <= end;) {
         // Vertex shader constants pushed inline (the library's Constant1Fast and the engine's own
@@ -2279,6 +1905,7 @@ void Walk(uint32_t end) {
         // register transform survived and skinned characters lost all but their first eight.
         if (R32(p) == kVscPush && p + 8 <= end) {
             g_vsc_reg = R32(p + 4);
+            g_const_comp = 0;
             p += 8;
             continue;
         }
@@ -2352,13 +1979,8 @@ void Walk(uint32_t end) {
 }  // namespace d3d
 
 HLE_STDCALL(D3DDevice_DrawVerticesUP, 4) {
-<<<<<<< tmnt
     std::lock_guard<HleLock> lock(g_lock);
     Walk(Dev(kDevPush));
-=======
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
-    HleScope hle;
->>>>>>> ff
     DrawUp(a[0], a[1], HostPtr(a[2]), a[3]);
     return 0;
 }
@@ -2372,12 +1994,7 @@ HLE_STDCALL(D3DDevice_BeginPush, 1) {
 }
 
 HLE_STDCALL(D3DDevice_EndPush, 1) {
-<<<<<<< tmnt
     std::lock_guard<HleLock> lock(g_lock);
-=======
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
-    HleScope hle;
->>>>>>> ff
     constexpr uint32_t kBeginEnd = 0x17FC, kInlineArray = 0x1818;
     static std::vector<uint32_t> vertices;
     uint32_t prim = 0;
@@ -2405,11 +2022,7 @@ HLE_STDCALL(D3DDevice_EndPush, 1) {
             if (m == kInlineArray) {
                 if (prim) vertices.push_back(v);
             } else if (m != kBeginEnd) {
-<<<<<<< tmnt
-                if (m >> 2 < g_state.simple.size()) gpu::TouchSimple(g_state, m >> 2), g_state.simple[m >> 2] = v;
-=======
                 if (m >> 2 < g_state.simple.size()) Set(g_state.simple[m >> 2], v);
->>>>>>> ff
             } else if (v) {
                 prim = v;
                 vertices.clear();
@@ -2432,12 +2045,7 @@ HLE_STDCALL(D3DDevice_SetTile, 2) { return 0; }
 // the library's Begin pushes the start of the primitive, here it is opened
 HLE_STDCALL(D3DDevice_Begin, 1) {
     XDK_REQUIRE("d3d", XDK_KEY(CDevice_Flags));
-<<<<<<< tmnt
     std::lock_guard<HleLock> lock(g_lock);
-=======
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
-    HleScope hle;
->>>>>>> ff
     Walk(Dev(kDevPush));
     g_im_prim = a[0];
     g_im_mask = 0;
@@ -2448,12 +2056,7 @@ HLE_STDCALL(D3DDevice_Begin, 1) {
 // the library's End pushes the end of the primitive, here it is drawn
 HLE_STDCALL(D3DDevice_End, 0) {
     XDK_REQUIRE("d3d", XDK_KEY(CDevice_Flags));
-<<<<<<< tmnt
     std::lock_guard<HleLock> lock(g_lock);
-=======
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
-    HleScope hle;
->>>>>>> ff
     Walk(Dev(kDevPush));
     EndPrimitive();
     SetDev(XDK_CDevice_Flags, Dev(XDK_CDevice_Flags) & ~0x1800u);

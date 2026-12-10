@@ -149,12 +149,9 @@ struct File : Object {
     size_t next = 0;
     bool listed = false;
     bool delete_on_close = false;
-<<<<<<< tmnt
     bool async = false;  // opened without FILE_SYNCHRONOUS_IO_ALERT/NONALERT: transfers report STATUS_PENDING
-=======
     ObjectRef completion_port;       // NtSetInformationFile FileCompletionInformation, null when unassociated
     uint32_t completion_key = 0;
->>>>>>> ff
     std::mutex io;  // threads sharing a handle: seek and transfer stay together
     File() : Object(ObjType::File) {}
     ~File() override {
@@ -636,14 +633,10 @@ static uint32_t Finish(File& f, uint32_t status, uint32_t n, uint32_t event, uin
     IoStatus(iosb, status, n);
     SetEvent(f);
     Complete(event, apc, apc_ctx, iosb);
-<<<<<<< tmnt
-    return f.async && status == kSuccess ? kPending : status;
-=======
-    // a file bound to a completion port posts its packet at completion; transfers never pend here, so the packet
-    // is queued synchronously, and an APC routine (which NT forbids beside a port) suppresses the post
+    // a file bound to a completion port posts its packet at completion, an APC routine (which NT forbids beside a port)
+    // suppresses the post; the packet is queued before the call returns, pending or not
     if (f.completion_port && !apc) PostIoCompletion(f.completion_port, f.completion_key, apc_ctx, status, n);
-    return status;
->>>>>>> ff
+    return f.async && status == kSuccess ? kPending : status;
 }
 
 static uint64_t Offset(File& f, uint32_t off) {

@@ -48,19 +48,16 @@ cbuffer DC : register(b1) {
     float4x4 wvp;
 )";
 const char* kCommonTail = R"(    float4 spread[4];
+    float4 uvrect[4];
     float4x4 wv;
     float4x4 wvn;
     float4x4 tm[4];
     float4 mat[5];
     float4 amb;
     float4 lt[56];
-<<<<<<< tmnt
     float4x4 wvb[3];
     float4x4 wvnb[3];
     float4x4 pv;
-=======
-    float4 uvrect[4];
->>>>>>> ff
 };
 )";
 

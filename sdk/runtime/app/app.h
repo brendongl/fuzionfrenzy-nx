@@ -23,18 +23,8 @@ struct Settings {
     bool vsync = true;
     bool xbox_720p = false;         // advertise guest 720p; independent of host output size
     uint32_t aniso = 0;              // 0 as the game asks
-    // the shape the frame is drawn and shown at: auto is the real output aspect, else 4:3, 16:9, 16:10, 21:9 or 32:9
-    std::string aspect_ratio = "auto";
-    bool ultrawide = true;  // false: the frame stays 16:9 and every number below is exactly what it was
     std::string join_ip;                   // co-op: a host past the LAN the system link search also asks
-<<<<<<< tmnt
     std::string language = "auto";         // the dashboard language the game reads: auto (the system's), en, es, fr...
-=======
-    // HDR output (gpu/d3d12.cpp): off never, auto when the window's display is in HDR in Windows, on always
-    std::string hdr = "off";
-    uint32_t hdr_paper_white = 200;  // nits the game's white is shown at in HDR
-    uint32_t hdr_peak = 0;           // nits nothing goes past in HDR, 0 the display's own maximum
->>>>>>> ff
 };
 
 Settings& Get();
@@ -58,36 +48,10 @@ inline float TargetScale(uint32_t gw, uint32_t gh, uint32_t guest_w, float scale
 }
 // the output is 3:2 or wider: the console reports a widescreen TV and the frame is shown 16:9, else 4:3 as on a 4:3 TV
 bool Widescreen();
-<<<<<<< tmnt
 // the two letters of the host's own language ("es", "en"...), "" if unknown: language = "auto" follows it
 std::string SystemLanguage();
 // tmnt-nx: the game waits for more players: the Switch opens its controllers screen; the pads connected after it
 int RequestPlayers(int count);
-=======
-// how much wider than 16:9 the frame is rendered, 1 to 4; exactly 1 when ultrawide is off, the output is not
-// widescreen, or the chosen aspect is no wider than 16:9. widening moves the viewport offset, never its scale,
-// so the extra width is extra world at the sides: Hor+ at an unchanged vertical field of view
-float AspectWiden();
-// the aspect the frame is presented at: the widened 16:9 on a widescreen output, else 4:3
-float TargetAspect();
-
-// HDR output: the settings read each present, so a change shows at once without app::ApplyDisplay
-enum class HdrMode { Off, Auto, On };
-HdrMode HdrWanted();        // the setting, parsed: anything but "auto" and "on" is off
-uint32_t PaperWhiteNits();  // the setting, clamped to 80-480 nits, the range Windows offers SDR content in HDR
-uint32_t PeakNits();        // the setting, 0 means the display decides, else clamped to 80-10000 nits
-// set by the renderer each time the swap chain is made or the window's display changes, read by the UI
-struct HdrStatus {
-    bool active;                // the swap chain is FP16 scRGB
-    bool display_capable;       // the window's display is in HDR in Windows: DXGI reports it in PQ
-    uint32_t display_max_nits;  // that display's peak as it reports it, also when HDR is off; 0 unknown
-    // never null, lowercase without a full stop: why HDR is off, or, active on a display Windows runs in SDR, why
-    // the picture stays at SDR brightness; "" when active on an HDR display
-    const char* why;
-};
-HdrStatus Hdr();
-void SetHdr(const HdrStatus&);
->>>>>>> ff
 
 std::filesystem::path ExeDir();
 // the game in assets (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc
@@ -139,11 +103,6 @@ struct GameInfo {
     void (*ui)(double fps);        // each frame inside the ImGui frame, UiLock held
     void (*pad)(int port, input::Pad& pad);  // a polled pad before the game gets it
     void (*rumble)(int port, uint16_t& left, uint16_t& right);
-    // The rows of the console's frame that hold picture. A TV overscanned the 480-line signal, so a
-    // title could draw a shorter picture inside the frame and no console ever showed the dead rows;
-    // a PC window has no overscan and shows them as black bars at the top and bottom. The host
-    // presents these rows alone, scaled to the output. Height 0 presents the whole frame.
-    uint32_t picture_top = 0, picture_height = 0;
 };
 extern const GameInfo kGame;
 

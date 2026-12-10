@@ -105,11 +105,11 @@ uint32_t g_music_pct = 100, g_effects_pct = 100;
 }
 
 #ifndef SYM_IDirectSoundBuffer_PlayEx
-#define SYM_IDirectSoundBuffer_PlayEx FFFFFF0D
+#define SYM_IDirectSoundBuffer_PlayEx FFFFFF12
 #define HAS_IDirectSoundBuffer_PlayEx 0
 #endif
 #ifndef SYM_IDirectSound_GetCaps
-#define SYM_IDirectSound_GetCaps FFFFFF0E
+#define SYM_IDirectSound_GetCaps FFFFFF13
 #define HAS_IDirectSound_GetCaps 0
 #endif
 #ifndef SYM_IDirectSound_SetAllParameters
@@ -117,7 +117,7 @@ uint32_t g_music_pct = 100, g_effects_pct = 100;
 #define HAS_IDirectSound_SetAllParameters 0
 #endif
 #ifndef SYM_IDirectSoundBuffer_SetNotificationPositions
-#define SYM_IDirectSoundBuffer_SetNotificationPositions FFFFFF10
+#define SYM_IDirectSoundBuffer_SetNotificationPositions FFFFFF14
 #define HAS_IDirectSoundBuffer_SetNotificationPositions 0
 #endif
 namespace {
@@ -380,12 +380,9 @@ void Render(float* out, uint32_t frames) {
             }
         };
         uint32_t base = v.data + v.play_start;
-<<<<<<< tmnt
         double v_energy = 0;
         uint64_t v_frames = 0;
-=======
         uint32_t notify_before = BytesOf(v, uint32_t(v.pos));
->>>>>>> ff
         double step = double(v.freq ? v.freq : v.rate) / audio::kRate;
         for (uint32_t i = 0; i < frames; i++) {
             uint32_t f = uint32_t(v.pos);
@@ -445,7 +442,18 @@ void Render(float* out, uint32_t frames) {
             v_frames++;
             v.pos += step;
         }
-<<<<<<< tmnt
+        // buffer notifications: the play cursor passed the offset, so the event is set
+        if (!v.stream && v.playing && !v.notify.empty()) {
+            uint32_t after = BytesOf(v, uint32_t(v.pos));
+            for (auto& [off, ev] : v.notify) {
+                if (off == 0xFFFFFFFFu || !ev) continue;  // DSBPN_OFFSETSTOP is not reproduced
+                bool crossed = after >= notify_before ? (off > notify_before && off <= after)
+                                                       : (off > notify_before || off <= after);
+                if (crossed) {
+                    if (ObjectRef e = FromHandle(ev)) SetEvent(*e);
+                }
+            }
+        }
         if (v_frames && kMixReport) {
             voices_now++;
             VoiceEnergy& ve = energy[obj];
@@ -494,20 +502,6 @@ void Render(float* out, uint32_t frames) {
         mix_energy = mix_peak = 0;
         mix_samples = mix_clipped = voice_max = 0;
     }
-=======
-        // buffer notifications: the play cursor passed the offset, so the event is set
-        if (!v.stream && v.playing && !v.notify.empty()) {
-            uint32_t after = BytesOf(v, uint32_t(v.pos));
-            for (auto& [off, ev] : v.notify) {
-                if (off == 0xFFFFFFFFu || !ev) continue;  // DSBPN_OFFSETSTOP is not reproduced
-                bool crossed = after >= notify_before ? (off > notify_before && off <= after)
-                                                       : (off > notify_before || off <= after);
-                if (crossed) {
-                    if (ObjectRef e = FromHandle(ev)) SetEvent(*e);
-                }
-            }
-        }
->>>>>>> ff
     }
     for (uint32_t i = 0; i < frames * 2; i++) out[i] = std::clamp(out[i], -1.0f, 1.0f);
     // Mixer-side proof: peak of what was just mixed, plus a throttled census.
@@ -740,31 +734,19 @@ HLE_STDCALL(IDirectSound_SetOrientation, 8) {
     }
     return 0;
 }
-<<<<<<< tmnt
-// sheroes-nx: (this, DS3DLISTENER, apply): position at +4, front at +0x28, top at +0x34 (Sonic Heroes 0x0026B12A
-// sets the listener this way at startup; the console code crashed on the host's DirectSound object)
+// (this, DS3DLISTENER, apply): dwSize, then position at +4, velocity at +0x10, orientation front at +0x1C and top at
+// +0x28, then the distance, rolloff and doppler factors at +0x34..+0x3C (the FF fork's 61c1220, by the structure).
+// sheroes-nx read front at +0x28, top at +0x34 and the rolloff at +0x20 (Sonic Heroes 0x0026B12A sets the listener
+// this way at startup; the console code crashed on the host's DirectSound object); the structure's offsets win here.
 HLE_STDCALL(IDirectSound_SetAllParameters, 3) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     if (!a[1]) return 0;
     for (int i = 0; i < 3; i++) {
         g_listener[i] = F32(R32(a[1] + 4 + i * 4));
-        g_front[i] = F32(R32(a[1] + 0x28 + i * 4));
-        g_top[i] = F32(R32(a[1] + 0x34 + i * 4));
+        g_front[i] = F32(R32(a[1] + 0x1C + i * 4));
+        g_top[i] = F32(R32(a[1] + 0x28 + i * 4));
     }
-    g_rolloff = std::max(0.0f, F32(R32(a[1] + 0x20)));  // DS3DLISTENER: flRolloffFactor
-=======
-// (this, DS3DLISTENER, apply): position at +4, orientation front at +0x1C and top at +0x28. The
-// factors at +0x34..+0x3C are kept nowhere, as in the single setters; velocity is likewise unused.
-HLE_STDCALL(IDirectSound_SetAllParameters, 3) {
-    std::lock_guard<std::recursive_mutex> lock(g_lock);
-    if (a[1]) {
-        for (int i = 0; i < 3; i++) {
-            g_listener[i] = F32(R32(a[1] + 4 + i * 4));
-            g_front[i] = F32(R32(a[1] + 0x1C + i * 4));
-            g_top[i] = F32(R32(a[1] + 0x28 + i * 4));
-        }
-    }
->>>>>>> ff
+    g_rolloff = std::max(0.0f, F32(R32(a[1] + 0x38)));  // DS3DLISTENER: flRolloffFactor
     return 0;
 }
 HLE_STDCALL(DirectSoundDoWork, 0) {
@@ -883,7 +865,6 @@ BUFFER(SetBufferData, 3) {
     return 0;
 }
 BUFFER(Play, 4) {
-<<<<<<< tmnt
     // sheroes-nx: the first sounds' levels, to compare the music with the effects (Mark: effects too loud)
     {
         float d[3] = {v.p[0] - g_listener[0], v.p[1] - g_listener[1], v.p[2] - g_listener[2]};
@@ -893,7 +874,6 @@ BUFFER(Play, 4) {
                   v.headroom, unsigned(v.nbins), int(v.is3d), unsigned(v.mode),
                   std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), v.min_dist, v.max_dist, g_rolloff);
     }
-=======
     g_stat_plays++;
     v.playing = true;
     v.looping = a[3] & 1;
@@ -906,7 +886,6 @@ BUFFER(Play, 4) {
 // the scheduling offset is not reproduced. Flags share Play's low bits.
 BUFFER(PlayEx, 4) {
     g_stat_plays++;
->>>>>>> ff
     v.playing = true;
     v.looping = a[3] & 1;
     if (a[3] & 2) v.pos = 0;
@@ -922,14 +901,10 @@ BUFFER(StopEx, 4) {
     v.playing = false;
     return 0;
 }
-<<<<<<< tmnt
-// (this, 0 resume / 1 pause / 2 resume with the synch playback flag), as the stream's (FIFA Street 0x266DF4)
-=======
-// (this, mode): 1 pauses, 2 pauses until IDirectSound_SynchPlayback, 0 resumes.
+// (this, mode): 1 pauses, 2 pauses until IDirectSound_SynchPlayback, 0 resumes, as the stream's (FIFA Street 0x266DF4).
 // Wired from the guest's xtlid 0xB0057 entry, whose original code forwards the
 // mode to the buffer's inner object; on a host buffer object that inner
 // pointer is null and the guest code faults reading it.
->>>>>>> ff
 BUFFER(Pause, 2) {
     v.paused = a[1] == 1;
     v.sync = a[1] == 2;
