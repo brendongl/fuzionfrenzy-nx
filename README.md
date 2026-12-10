@@ -27,9 +27,11 @@ Known issues:
 - The first time a scene uses a new shader there can be a short hitch while it compiles.
 - Some minigame instruction screens show "A :" with no action text after it (not checked against the original yet).
 
-Fixed here: arenas whose floors and walls shaded flat white (the PC port this one is built from has the same fault). The
-game leaves a second texture stage switched on with no texture in it; the renderer read the missing texture as white,
-where the console reads zero.
+Fixed here: arenas whose floors and walls shaded flat white (the PC port this one is built from has the same fault).
+Two causes: the game leaves a second texture stage switched on with no texture in it, which the renderer read as white
+where the console reads zero; and XDK 3925 numbers its texture-stage operations as Direct3D 8 on the PC does, not as
+the later XDKs the renderer was written for (Knockout's ice arena blended a whole texture in where the game meant to
+fade it in). `xdk3925_texture_ops = false` in `settings.toml` turns the second fix off.
 
 ## How it works
 
