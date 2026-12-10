@@ -27,6 +27,7 @@
 #include "core/input.h"
 #include "core/log.h"
 #include "gpu/backend.h"
+#include "gpu/shaders.h"
 #include "kernel/waitmon.h"
 #include "host.h"
 #include "image_symbols.h"
@@ -131,6 +132,7 @@ toml::table Table() {
                   {"render_spin_us", int64_t(gpu::g_render_spin_us.load())},
                   {"draw_copy", gpu::g_draw_copy.load()},
                   {"ff_batch", gpu::g_ff_batch},
+                  {"xdk3925_texture_ops", gpu::g_top_dx8_order},
                   {"saltynx", g_saltynx},
                   {"profile", g_profile},
                   {"wait_monitor", kernel::waitmon::g_on},
@@ -207,6 +209,7 @@ void Load() {
     gpu::g_render_spin_us = std::min<uint32_t>(t["render_spin_us"].value_or(gpu::g_render_spin_us.load()), 2000);
     gpu::g_draw_copy = t["draw_copy"].value_or(gpu::g_draw_copy.load());
     gpu::g_ff_batch = t["ff_batch"].value_or(gpu::g_ff_batch);
+    gpu::g_top_dx8_order = t["xdk3925_texture_ops"].value_or(true);  // Fuzion Frenzy is XDK 3925
     g_saltynx = t["saltynx"].value_or(g_saltynx);
     g_profile = t["profile"].value_or(g_profile);
     kernel::waitmon::g_on = t["wait_monitor"].value_or(kernel::waitmon::g_on);

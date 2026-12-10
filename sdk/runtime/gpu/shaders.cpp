@@ -638,6 +638,15 @@ PixelKey MakePixelKey(const State& s, const TexInfo tex[4]) {
         const auto& t = s.tss[size_t(i)];
         uint32_t v[9] = {t[kTssColorOp], t[kTssColorArg1], t[kTssColorArg2], t[kTssColorArg0], t[kTssAlphaOp],
                          t[kTssAlphaArg1],  t[kTssAlphaArg2], t[kTssAlphaArg0], t[kTssResultArg]};
+        if (g_top_dx8_order) {
+            auto remap = [](uint32_t op) -> uint32_t {
+                static constexpr uint8_t kMap[27] = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 14,
+                                                     15, 16, 13, 17, 18, 19, 20, 21, 25, 26, 22, 23, 24};
+                return op < 27 ? kMap[op] : op;
+            };
+            v[0] = remap(v[0]);
+            v[4] = remap(v[4]);
+        }
         std::memcpy(k.ff[i], v, sizeof(v));
         if (program || (t[kTssTextureTransformFlags] & 0x100)) k.proj |= 1u << i;  // D3DTTFF_PROJECTED
         if (t[kTssColorOp] <= 1) break;
