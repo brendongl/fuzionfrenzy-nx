@@ -38,7 +38,7 @@ bool x86_g_tso = false;
 
 namespace {
 
-constexpr const char* kDir = "sdmc:/switch/tmnt";
+constexpr const char* kDir = "sdmc:/switch/fuzionfrenzy";
 
 std::atomic<uint32_t> g_surface_epoch{0};
 AppletOperationMode g_op_mode = AppletOperationMode_Handheld;  // the console's real mode
@@ -429,7 +429,7 @@ int main(int, char**) {
     std::filesystem::create_directories(std::filesystem::path(kDir) / "logs");
     // Shadow-nx: the last runs' logs kept (shadow.1.log the run before, up to shadow.5.log; prof.bin likewise), so a
     // test of several runs in one sitting loses none. The card's FAT renames nothing onto an existing file.
-    for (const char* stem : {"tmnt", "prof"}) {
+    for (const char* stem : {"fuzion", "prof"}) {
         const char* ext = std::strcmp(stem, "prof") ? ".log" : ".bin";
         auto name = [&](int k) {
             return std::string(kDir) + "/logs/" + stem + (k ? "." + std::to_string(k) : std::string()) + ext;
@@ -454,8 +454,8 @@ int main(int, char**) {
     host::PgoStart();
 
     if (!TitleMode()) {
-        Fatal("TMNT needs title mode. Hold R while starting any installed game to open the homebrew menu, "
-              "then start TMNT from there (not from the album).");
+        Fatal("Fuzion Frenzy needs title mode. Hold R while starting any installed game to open the homebrew menu, "
+              "then start Fuzion Frenzy from there (not from the album).");
         appletUnlockExit();
         return 1;
     }
@@ -469,8 +469,8 @@ int main(int, char**) {
 
     app::GameFiles game;
     if (!app::FindGame(game)) {
-        Fatal("TMNT: the game files were not found (title ID 4B4E001B). Copy default.xbe and its "
-              "folders, or the .iso, to sdmc:/switch/tmnt/game.");
+        Fatal("Fuzion Frenzy: the game files were not found (title ID 4D530002). Copy default.xbe and its "
+              "folders, or the .iso, to sdmc:/switch/fuzionfrenzy/game.");
         appletUnlockExit();
         return 1;
     }
@@ -483,7 +483,7 @@ int main(int, char**) {
     if (app::kGame.window) app::kGame.window(nwindowGetDefault());
     LOGI("app: booting the image");
     if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::ExeDir() / "hdd").string())) {
-        Fatal("TMNT could not start. See the log in sdmc:/switch/tmnt/logs.");
+        Fatal("Fuzion Frenzy could not start. See the log in sdmc:/switch/fuzionfrenzy/logs.");
         appletUnlockExit();
         return 1;
     }

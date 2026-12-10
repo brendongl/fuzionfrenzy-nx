@@ -10,5 +10,5 @@ esac
 bash "$ROOT/tools/switch/docker.sh" env BUILD_DIR=/work/build/switch TARGET="$TARGET" JOBS="${JOBS:-4}" bash switch/build.sh
 if [ "$MODE" = nro ]; then
     mkdir -p "$ROOT/out/switch"
-    cp "$ROOT/build/switch/shadow.nro" "$ROOT/out/switch/tmnt.nro"
+    cp "$ROOT/build/switch/shadow.nro" "$ROOT/out/switch/fuzionfrenzy.nro"
 fi

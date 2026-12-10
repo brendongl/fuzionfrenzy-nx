@@ -1,6 +1,6 @@
 // The game on the Switch: its extracted files (default.xbe with its folders) or a disc image (.iso) in
-// sdmc:/switch/tmnt/game. As MVP's Windows host (app/game_files.cpp), a copy is accepted by the XBE certificate's
-// title ID 4B4E001B, the whole-file SHA-1 only logged. The image check and the stat calls are BLACK-NX-PORT's.
+// sdmc:/switch/fuzionfrenzy/game. As MVP's Windows host (app/game_files.cpp), a copy is accepted by the XBE certificate's
+// title ID 4D530002, the whole-file SHA-1 only logged. The image check and the stat calls are BLACK-NX-PORT's.
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -19,8 +19,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr uint32_t kTitleId = 0x4B4E001Bu;
-constexpr const char* kSha1 = "282565341e71a65f29c947401b9ccef53ff48075";
+constexpr uint32_t kTitleId = 0x4D530002u;
+constexpr const char* kSha1 = "c6fb6082900532cde5fa8dbb7de8dfa202f0fdad";
 
 // the game's folder beside the program, and an assets folder in it (a copy of the Windows package's layout)
 std::vector<fs::path> AssetFolders() { return {ExeDir() / "game", ExeDir() / "game" / "assets"}; }

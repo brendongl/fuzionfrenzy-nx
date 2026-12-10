@@ -161,7 +161,7 @@ if(HAVE_GEN)
     endif()
 
     nx_generate_nacp(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/shadow.nacp
-        NAME "TMNT (Xbox recomp)" AUTHOR "tmnt-nx" VERSION "0.1.0")
+        NAME "Fuzion Frenzy (Xbox recomp)" AUTHOR "fuzionfrenzy-nx" VERSION "0.1.0")
     set(ICON ${HOST}/icon.jpg)
     if(EXISTS ${ICON})
         nx_create_nro(shadow NACP ${CMAKE_CURRENT_BINARY_DIR}/shadow.nacp ICON ${ICON})

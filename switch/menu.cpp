@@ -346,7 +346,7 @@ void DrawMenu(Canvas& c) {
     c.Fill(0, 0, c.fx, c.h, C_BORDER);
     c.Fill(c.w - c.fx, 0, c.fx, c.h, C_BORDER);
     int y = pad + c.fy;
-    c.Text(x0, y, "TMNT: PORT MENU", C_TITLE);
+    c.Text(x0, y, "FUZION FRENZY: PORT MENU", C_TITLE);
     y += lh;
     for (int r = 0; r < R_COUNT; r++, y += lh) {
         const char *label, *rn;

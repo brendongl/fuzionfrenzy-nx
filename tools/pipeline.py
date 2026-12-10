@@ -10,7 +10,7 @@ GENERATED = GAME / "generated" / "game"
 XDK = ROOT / "sdk" / "xdk"
 TOOLS = ROOT / "build" / "tools"
 LOGS = ROOT / "out" / "logs"
-XBE_SHA1 = "282565341e71a65f29c947401b9ccef53ff48075"
+XBE_SHA1 = "c6fb6082900532cde5fa8dbb7de8dfa202f0fdad"
 
 
 def verify_xbe(xbe: Path) -> None:
