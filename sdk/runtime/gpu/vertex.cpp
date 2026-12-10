@@ -13,7 +13,7 @@
 #include <map>
 #include <mutex>
 
-#include <dxgiformat.h>
+#include "gpu/dxgi_format.h"
 
 #include "core/log.h"
 #include "kernel/kernel.h"

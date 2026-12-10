@@ -98,6 +98,7 @@ struct DrawConstants {
     float mat[5][4];     // material diffuse, ambient, specular, emissive, power
     float amb[4];        // D3DRS_AMBIENT
     float lt[8][7][4];   // per light: diffuse, specular, ambient, position range, direction falloff, attenuation, cos theta/2 phi/2
+<<<<<<< tmnt
     // sheroes-nx: vertex blending (D3DRS_VERTEXBLEND): world 1 to 3 times view, their normal matrices, and view
     // space to the target (projection times viewport), since a blended position is made in view space
     float wvb[3][16];
@@ -111,4 +112,8 @@ inline size_t DrawConstantBytes(bool fixed_transform) {
     return fixed_transform ? sizeof(DrawConstants) : offsetof(DrawConstants, wv);
 }
 
+=======
+    float uvrect[4][4];  // per stage: the draw's texcoord rect inset by half a texel (min xy, max xy), all zero when unused
+};
+>>>>>>> ff
 }  // namespace gpu

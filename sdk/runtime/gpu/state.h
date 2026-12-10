@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -9,7 +11,9 @@
 // this to D3D12; nothing here models the console's GPU.
 namespace gpu {
 
-// D3DRS indices of the XDK 5849 build this title links, taken from its own tables
+// D3DRS indices as XDK 5849 numbers them, taken from its own tables. They are the host's numbering for every build:
+// g_state and the renderer use them whatever the title links, and xdk/d3d8.cpp maps a build that numbers its
+// D3D_RenderState otherwise (sdk/xdk/<build>/layout.toml, read by xdk/layout.h) to them where it reads or writes it.
 enum : uint32_t {
     kRsDeferredFirst = 92,
     kRsFogEnable = 92,
@@ -19,14 +23,22 @@ enum : uint32_t {
     kRsFogDensity = 96,
     kRsRangeFogEnable = 97,
     kRsWrap0 = 98,
+    kRsWrap1 = 99,
+    kRsWrap2 = 100,
+    kRsWrap3 = 101,
     kRsLighting = 102,
     kRsSpecularEnable = 103,
     kRsLocalViewer = 104,
     kRsColorVertex = 105,
+    kRsBackSpecularMaterialSource = 106,
+    kRsBackDiffuseMaterialSource = 107,
+    kRsBackAmbientMaterialSource = 108,
+    kRsBackEmissiveMaterialSource = 109,
     kRsSpecularMaterialSource = 110,
     kRsDiffuseMaterialSource = 111,
     kRsAmbientMaterialSource = 112,
     kRsEmissiveMaterialSource = 113,
+    kRsBackAmbient = 114,
     kRsAmbient = 115,
     kRsPointSize = 116,
     kRsPointSizeMin = 117,
@@ -36,8 +48,11 @@ enum : uint32_t {
     kRsPointScaleB = 121,
     kRsPointScaleC = 122,
     kRsPointSizeMax = 123,
+    kRsPatchEdgeStyle = 124,
+    kRsPatchSegments = 125,
+    kRsSwapFilter = 126,
     kRsPresentationInterval = 127,
-    kRsComplexFirst = 136,
+    kRsComplexFirst = 136,  // 128 to 135 are unused
     kRsPsTextureModes = 136,
     kRsVertexBlend = 137,
     kRsFogColor = 138,
@@ -70,6 +85,20 @@ enum : uint32_t {
     kRsDoNotCullUncompressed = 165,
     kRsMax = 166,
 };
+
+// Every render state above by name but the bounds, X(name) for each kRs<name>: tables over all of them are made from it
+#define GPU_RENDER_STATES(X)                                                                                           \
+    X(FogEnable) X(FogTableMode) X(FogStart) X(FogEnd) X(FogDensity) X(RangeFogEnable) X(Wrap0) X(Wrap1) X(Wrap2)      \
+    X(Wrap3) X(Lighting) X(SpecularEnable) X(LocalViewer) X(ColorVertex) X(BackSpecularMaterialSource)                 \
+    X(BackDiffuseMaterialSource) X(BackAmbientMaterialSource) X(BackEmissiveMaterialSource) X(SpecularMaterialSource)  \
+    X(DiffuseMaterialSource) X(AmbientMaterialSource) X(EmissiveMaterialSource) X(BackAmbient) X(Ambient) X(PointSize) \
+    X(PointSizeMin) X(PointSpriteEnable) X(PointScaleEnable) X(PointScaleA) X(PointScaleB) X(PointScaleC)              \
+    X(PointSizeMax) X(PatchEdgeStyle) X(PatchSegments) X(SwapFilter) X(PresentationInterval) X(PsTextureModes)         \
+    X(VertexBlend) X(FogColor) X(FillMode) X(BackFillMode) X(TwoSidedLighting) X(NormalizeNormals) X(ZEnable)          \
+    X(StencilEnable) X(StencilFail) X(FrontFace) X(CullMode) X(TextureFactor) X(ZBias) X(LogicOp) X(EdgeAntiAlias)     \
+    X(MultiSampleAntiAlias) X(MultiSampleMask) X(MultiSampleMode) X(MultiSampleRenderTargetMode) X(ShadowFunc)         \
+    X(LineWidth) X(SampleAlpha) X(Dxt1NoiseEnable) X(YuvEnable) X(OcclusionCullEnable) X(StencilCullEnable)            \
+    X(RopZCmpAlwaysRead) X(RopZRead) X(DoNotCullUncompressed)
 
 // Simple render states reach the API as (method, value) pairs; the method is the key the XDK's own
 // D3DSIMPLERENDERSTATEENCODE table assigns to each state.
@@ -117,14 +146,24 @@ enum : uint32_t {
     kMGetReport = 0x17D0,
 };
 
-// texture stage state indices
+// texture stage state types as XDK 5849 numbers them, the host's for every build as the D3DRS indices above are; those
+// below kTssDeferredMax are deferred, the library applies them at the next draw
 enum : uint32_t {
     kTssAddressU = 0, kTssAddressV, kTssAddressW, kTssMagFilter, kTssMinFilter, kTssMipFilter, kTssMipLodBias,
     kTssMaxMipLevel, kTssMaxAnisotropy, kTssColorKeyOp, kTssColorSign, kTssAlphaKill, kTssColorOp, kTssColorArg0,
     kTssColorArg1, kTssColorArg2, kTssAlphaOp, kTssAlphaArg0, kTssAlphaArg1, kTssAlphaArg2, kTssResultArg,
     kTssTextureTransformFlags, kTssBumpEnvMat00, kTssBumpEnvMat01, kTssBumpEnvMat11, kTssBumpEnvMat10,
-    kTssBumpEnvLScale, kTssBumpEnvLOffset, kTssTexCoordIndex, kTssBorderColor, kTssColorKeyColor, kTssCount = 32
+    kTssBumpEnvLScale, kTssBumpEnvLOffset, kTssTexCoordIndex, kTssBorderColor, kTssColorKeyColor, kTssCount = 32,
+    kTssDeferredMax = kTssBumpEnvMat00
 };
+
+// every texture stage state type above by name, X(name) for each kTss<name> but kTssCount and kTssDeferredMax
+#define GPU_TEXTURE_STAGE_STATES(X)                                                                                    \
+    X(AddressU) X(AddressV) X(AddressW) X(MagFilter) X(MinFilter) X(MipFilter) X(MipLodBias) X(MaxMipLevel)            \
+    X(MaxAnisotropy) X(ColorKeyOp) X(ColorSign) X(AlphaKill) X(ColorOp) X(ColorArg0) X(ColorArg1) X(ColorArg2)         \
+    X(AlphaOp) X(AlphaArg0) X(AlphaArg1) X(AlphaArg2) X(ResultArg) X(TextureTransformFlags) X(BumpEnvMat00)            \
+    X(BumpEnvMat01) X(BumpEnvMat11) X(BumpEnvMat10) X(BumpEnvLScale) X(BumpEnvLOffset) X(TexCoordIndex) X(BorderColor) \
+    X(ColorKeyColor)
 
 struct VertexShader {
     uint32_t handle = 0;       // guest handle, record address | 1
@@ -186,7 +225,46 @@ struct State {
     uint32_t light_enable = 0;                         // bit per light
     float ss_offset_x = 0, ss_offset_y = 0;
     float zscale = 16777215.0f;  // depth buffer units per 1.0
+    // The device's SuperSampleScale: render target pixels per pixel of the title's frame. A supersampling multisample
+    // type (D3DMULTISAMPLE_*_SUPERSAMPLE_*) renders the back buffer this many times larger and filters it down at present,
+    // so a vertex program's screen space positions are in those pixels while the title's surfaces, viewport, scissors
+    // and rects stay in the frame's. 1 for any other render target or multisample type.
+    float super_x = 1, super_y = 1;
+
+    // Not API state, and kept last: the render thread's recorder sends the plain data before it. A bit per 64 byte
+    // block of this State, set by whoever writes the block, so the recorder compares only the blocks written since its
+    // last command with what it sent (render_thread.cpp, SendState). A writer marks after writing; a State made, copied
+    // or assigned whole has every block marked. A mark is an atomic or: the setters that take no device lock may run on
+    // another guest thread than the draws, and the old full compare lost no write that way, so neither may two marks of
+    // one word. The recorder takes a word with an exchange, so a mark made while it runs stays for its next command.
+    // XBE_STATE_VERIFY=1 logs a change no mark covered.
+    static constexpr size_t kBlock = 64, kDirtyWords = 12;
+    struct Dirty {
+        std::array<std::atomic<uint64_t>, kDirtyWords> words;
+        Dirty() { All(); }
+        Dirty(const Dirty&) { All(); }
+        Dirty& operator=(const Dirty&) {
+            All();
+            return *this;
+        }
+        void All() {
+            for (auto& w : words) w.store(~0ull, std::memory_order_release);
+        }
+    };
+    mutable Dirty dirty;
+
+    // n bytes at p, inside this State, were written
+    void Mark(const void* p, size_t n) const {
+        if (!n) return;
+        size_t at = size_t(static_cast<const uint8_t*>(p) - reinterpret_cast<const uint8_t*>(this));
+        size_t first = at / kBlock, last = (at + n - 1) / kBlock;
+        for (size_t w = first / 64; w <= last / 64; w++) {
+            size_t lo = w == first / 64 ? first % 64 : 0, hi = w == last / 64 ? last % 64 : 63;
+            dirty.words[w].fetch_or((~0ull << lo) & (~0ull >> (63 - hi)), std::memory_order_release);
+        }
+    }
 };
+static_assert(sizeof(State) <= State::kDirtyWords * 64 * State::kBlock, "State::dirty has a bit per 64 byte block");
 
 // STREET: the 64 byte blocks of State written since the render thread last sent them. With g_track_state on, the
 // render thread compares only those instead of ~13 KB on every draw; every write to g_state goes through

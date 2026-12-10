@@ -16,11 +16,15 @@
 #include <switch.h>
 #else
 #include <sys/mman.h>
+<<<<<<< tmnt
 #ifdef __APPLE__
 #include <fcntl.h>
 #include <string>
 #include <unistd.h>
 #endif
+=======
+#include <unistd.h>  // ftruncate, on the memfd the 4 GiB guest space is mapped from
+>>>>>>> ff
 #endif
 
 namespace mem {

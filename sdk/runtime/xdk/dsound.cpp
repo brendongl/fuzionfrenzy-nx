@@ -104,6 +104,22 @@ namespace xdk {
 uint32_t g_music_pct = 100, g_effects_pct = 100;
 }
 
+#ifndef SYM_IDirectSoundBuffer_PlayEx
+#define SYM_IDirectSoundBuffer_PlayEx FFFFFF0D
+#define HAS_IDirectSoundBuffer_PlayEx 0
+#endif
+#ifndef SYM_IDirectSound_GetCaps
+#define SYM_IDirectSound_GetCaps FFFFFF0E
+#define HAS_IDirectSound_GetCaps 0
+#endif
+#ifndef SYM_IDirectSound_SetAllParameters
+#define SYM_IDirectSound_SetAllParameters FFFFFF0F
+#define HAS_IDirectSound_SetAllParameters 0
+#endif
+#ifndef SYM_IDirectSoundBuffer_SetNotificationPositions
+#define SYM_IDirectSoundBuffer_SetNotificationPositions FFFFFF10
+#define HAS_IDirectSoundBuffer_SetNotificationPositions 0
+#endif
 namespace {
 
 constexpr uint32_t kStreamVtable = SYM(DSound_StreamVtable);  // CDirectSoundStream XMediaObject vtable
@@ -142,6 +158,7 @@ struct Voice {
     std::vector<float> curve;  // rolloff
     bool is3d = false;
     uint32_t mode = 0;  // DS3DMODE: 1 head relative, 2 disabled
+    std::vector<std::pair<uint32_t, uint32_t>> notify;  // (byte offset in the play region, event handle)
     float p[3] = {}, min_dist = 1, max_dist = 1e9f;
     // ADPCM block cache
     int64_t block = -1;
@@ -167,6 +184,12 @@ thread_local std::vector<Done> t_flushed;  // run by the STREAM call that flushe
 std::atomic<int64_t> g_pumped{0};          // the last DirectSoundDoWork, steady ms
 bool g_started = false;
 uint32_t g_ds = 0;
+// Host-side audio proof counters (see docs/audio.md): what the guest asked for,
+// what it queued, and what the mixer consumed.
+uint64_t g_stat_buffers = 0, g_stat_streams = 0, g_stat_process = 0, g_stat_process_bytes = 0, g_stat_completed = 0,
+         g_stat_getstatus = 0, g_stat_plays = 0, g_stat_renders = 0, g_stat_setdata = 0;
+float g_stat_peak = 0.0f;
+
 
 float Db(int32_t hundredths) { return hundredths <= -10000 ? 0.0f : std::pow(10.0f, hundredths / 2000.0f); }
 
@@ -226,6 +249,7 @@ float Sample(Voice& v, uint32_t data, uint32_t f, int c) {
 }
 
 void Complete(Voice& v, Packet& pk, uint32_t status) {
+    g_stat_completed++;
     if (pk.completed_ptr) W32(pk.completed_ptr, status == 0 ? pk.size : pk.used);
     if (pk.status_ptr) W32(pk.status_ptr, status);
     if (v.callback) {
@@ -356,8 +380,12 @@ void Render(float* out, uint32_t frames) {
             }
         };
         uint32_t base = v.data + v.play_start;
+<<<<<<< tmnt
         double v_energy = 0;
         uint64_t v_frames = 0;
+=======
+        uint32_t notify_before = BytesOf(v, uint32_t(v.pos));
+>>>>>>> ff
         double step = double(v.freq ? v.freq : v.rate) / audio::kRate;
         for (uint32_t i = 0; i < frames; i++) {
             uint32_t f = uint32_t(v.pos);
@@ -417,6 +445,7 @@ void Render(float* out, uint32_t frames) {
             v_frames++;
             v.pos += step;
         }
+<<<<<<< tmnt
         if (v_frames && kMixReport) {
             voices_now++;
             VoiceEnergy& ve = energy[obj];
@@ -465,8 +494,41 @@ void Render(float* out, uint32_t frames) {
         mix_energy = mix_peak = 0;
         mix_samples = mix_clipped = voice_max = 0;
     }
+=======
+        // buffer notifications: the play cursor passed the offset, so the event is set
+        if (!v.stream && v.playing && !v.notify.empty()) {
+            uint32_t after = BytesOf(v, uint32_t(v.pos));
+            for (auto& [off, ev] : v.notify) {
+                if (off == 0xFFFFFFFFu || !ev) continue;  // DSBPN_OFFSETSTOP is not reproduced
+                bool crossed = after >= notify_before ? (off > notify_before && off <= after)
+                                                       : (off > notify_before || off <= after);
+                if (crossed) {
+                    if (ObjectRef e = FromHandle(ev)) SetEvent(*e);
+                }
+            }
+        }
+>>>>>>> ff
     }
     for (uint32_t i = 0; i < frames * 2; i++) out[i] = std::clamp(out[i], -1.0f, 1.0f);
+    // Mixer-side proof: peak of what was just mixed, plus a throttled census.
+    for (uint32_t i = 0; i < frames * 2; i++) g_stat_peak = std::max(g_stat_peak, std::fabs(out[i]));
+    if (++g_stat_renders % 500 == 0) {
+        uint32_t live = 0, playing = 0, queued_pk = 0;
+        uint64_t queued_bytes = 0;
+        for (auto& [obj, v] : g_voices) {
+            live++;
+            if (v.stream ? !v.packets.empty() : v.playing) playing++;
+            queued_pk += uint32_t(v.packets.size());
+            for (auto& pk : v.packets) queued_bytes += pk.size;
+        }
+        LOGI("dsound: mix renders=%llu voices=%u sounding=%u queued_pk=%u queued_bytes=%llu process=%llu "
+             "process_bytes=%llu completed=%llu plays=%llu setdata=%llu getstatus=%llu peak=%.4f",
+             (unsigned long long)g_stat_renders, live, playing, queued_pk, (unsigned long long)queued_bytes,
+             (unsigned long long)g_stat_process, (unsigned long long)g_stat_process_bytes,
+             (unsigned long long)g_stat_completed, (unsigned long long)g_stat_plays,
+             (unsigned long long)g_stat_setdata, (unsigned long long)g_stat_getstatus, g_stat_peak);
+        g_stat_peak = 0.0f;
+    }
 }
 
 int64_t NowMs() {
@@ -508,6 +570,7 @@ void ReadFormat(Voice& v, uint32_t wfx) {
     v.align = std::max<uint16_t>(R16(wfx + 12), 1);
     v.bits = R16(wfx + 14);
     if (v.tag != 1 && v.tag != 0x69) LOG_FIRST(8, "dsound: format tag %X not supported", v.tag);
+    LOG_FIRST(64, "dsound: format tag=%X ch=%u rate=%u align=%u bits=%u", v.tag, v.channels, v.rate, v.align, v.bits);
 }
 
 // DSMIXBINS: the voice's bins and their volumes
@@ -551,6 +614,8 @@ uint32_t NewBuffer(uint32_t desc, uint32_t out) {
         v.data = v.owned = mem::AllocContiguous(bytes, 0, 0xFFFFFFFF, 4);
         v.bytes = v.play_len = v.loop_len = bytes;
     }
+    g_stat_buffers++;
+    LOG_FIRST(48, "dsound: buffer #%llu obj=%08X tag=%X ch=%u rate=%u bits=%u bytes=%u flags=%08X bins=%u", (unsigned long long)g_stat_buffers, obj, v.tag, v.channels, v.rate, v.bits, bytes, flags, v.nbins);
     W32(out, obj);
     return 0;
 }
@@ -569,7 +634,8 @@ float F32(uint32_t v) {
 static void AuditExports() {
     static const uint32_t handled[] = {
         SYM(DirectSoundCreate), SYM(IDirectSound_Release), SYM(DirectSoundUseFullHRTF), SYM(DirectSoundUseLightHRTF),
-        SYM(IDirectSound_GetSpeakerConfig),
+        SYM(IDirectSound_GetSpeakerConfig), SYM(IDirectSound_GetCaps), SYM(IDirectSound_SetAllParameters),
+        SYM(IDirectSoundBuffer_SetNotificationPositions),
         SYM(IDirectSound_SetEffectData), SYM(IDirectSound_EnableHeadphones), SYM(IDirectSound_SetMixBinHeadroom),
         SYM(IDirectSound_CommitDeferredSettings), SYM(IDirectSound_SetDopplerFactor), SYM(IDirectSound_SetRolloffFactor),
         SYM(IDirectSound_SetDistanceFactor), SYM(IDirectSound_SetVelocity), SYM(IDirectSound_SetI3DL2Listener),
@@ -581,7 +647,7 @@ static void AuditExports() {
         SYM(IDirectSoundBuffer_StopEx),
         SYM(XAudioDownloadEffectsImage), SYM(DirectSoundCreateBuffer), SYM(IDirectSound_CreateSoundBuffer),
         SYM(IDirectSoundBuffer_Release), SYM(IDirectSoundBuffer_Unlock), SYM(IDirectSoundBuffer_SetBufferData),
-        SYM(IDirectSoundBuffer_Play), SYM(IDirectSoundBuffer_Stop), SYM(IDirectSoundBuffer_SetLoopRegion),
+        SYM(IDirectSoundBuffer_Play), SYM(IDirectSoundBuffer_PlayEx), SYM(IDirectSoundBuffer_Stop), SYM(IDirectSoundBuffer_Pause), SYM(IDirectSoundBuffer_SetLoopRegion),
         SYM(IDirectSoundBuffer_GetStatus), SYM(IDirectSoundBuffer_GetCurrentPosition), SYM(IDirectSoundBuffer_SetCurrentPosition),
         SYM(IDirectSoundBuffer_Lock), SYM(IDirectSoundBuffer_SetVolume), SYM(IDirectSoundBuffer_SetFrequency),
         SYM(IDirectSoundBuffer_SetFilter), SYM(IDirectSoundBuffer_SetHeadroom), SYM(IDirectSoundBuffer_SetMixBinVolumes),
@@ -634,6 +700,19 @@ HLE_STDCALL(IDirectSound_GetSpeakerConfig, 2) {
     W32(a[1], 0);  // DSSPEAKER_STEREO
     return 0;
 }
+// (this, DSCAPS out): four dwords, no dwSize. The 3925 body overwrites the first dword with the free
+// 2D voice count; the title passes an uninitialised 16-byte buffer and only logs the values. The
+// counts are the MCPX ones the guest APU starts with (192 2D and 64 3D voices); the SGE count has
+// no writer in this image and the host keeps no allocation counter, so both read as zero.
+HLE_STDCALL(IDirectSound_GetCaps, 2) {
+    if (a[1]) {
+        W32(a[1], 192);
+        W32(a[1] + 4, 64);
+        W32(a[1] + 8, 0);
+        W32(a[1] + 12, 0);
+    }
+    return 0;
+}
 HLE_STDCALL(IDirectSound_SetEffectData, 6) { return 0; }
 HLE_STDCALL(IDirectSound_EnableHeadphones, 2) { return 0; }
 HLE_STDCALL(IDirectSound_SetMixBinHeadroom, 3) { return 0; }
@@ -661,6 +740,7 @@ HLE_STDCALL(IDirectSound_SetOrientation, 8) {
     }
     return 0;
 }
+<<<<<<< tmnt
 // sheroes-nx: (this, DS3DLISTENER, apply): position at +4, front at +0x28, top at +0x34 (Sonic Heroes 0x0026B12A
 // sets the listener this way at startup; the console code crashed on the host's DirectSound object)
 HLE_STDCALL(IDirectSound_SetAllParameters, 3) {
@@ -672,6 +752,19 @@ HLE_STDCALL(IDirectSound_SetAllParameters, 3) {
         g_top[i] = F32(R32(a[1] + 0x34 + i * 4));
     }
     g_rolloff = std::max(0.0f, F32(R32(a[1] + 0x20)));  // DS3DLISTENER: flRolloffFactor
+=======
+// (this, DS3DLISTENER, apply): position at +4, orientation front at +0x1C and top at +0x28. The
+// factors at +0x34..+0x3C are kept nowhere, as in the single setters; velocity is likewise unused.
+HLE_STDCALL(IDirectSound_SetAllParameters, 3) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    if (a[1]) {
+        for (int i = 0; i < 3; i++) {
+            g_listener[i] = F32(R32(a[1] + 4 + i * 4));
+            g_front[i] = F32(R32(a[1] + 0x1C + i * 4));
+            g_top[i] = F32(R32(a[1] + 0x28 + i * 4));
+        }
+    }
+>>>>>>> ff
     return 0;
 }
 HLE_STDCALL(DirectSoundDoWork, 0) {
@@ -774,6 +867,7 @@ BUFFER(Release, 1) {
 }
 BUFFER(Unlock, 5) { return 0; }
 BUFFER(SetBufferData, 3) {
+    g_stat_setdata++;
     if (a[1] == v.data && a[2] == v.bytes) return 0;
     // the library frees its own memory, and makes it again for a size with no data
     if (v.owned && v.owned != a[1]) {
@@ -789,6 +883,7 @@ BUFFER(SetBufferData, 3) {
     return 0;
 }
 BUFFER(Play, 4) {
+<<<<<<< tmnt
     // sheroes-nx: the first sounds' levels, to compare the music with the effects (Mark: effects too loud)
     {
         float d[3] = {v.p[0] - g_listener[0], v.p[1] - g_listener[1], v.p[2] - g_listener[2]};
@@ -798,6 +893,20 @@ BUFFER(Play, 4) {
                   v.headroom, unsigned(v.nbins), int(v.is3d), unsigned(v.mode),
                   std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), v.min_dist, v.max_dist, g_rolloff);
     }
+=======
+    g_stat_plays++;
+    v.playing = true;
+    v.looping = a[3] & 1;
+    if (a[3] & 2) v.pos = 0;
+    v.sync = a[3] & 4;
+    return 0;
+}
+// (this, reference time low, reference time high, flags): Play with a scheduled
+// start time. The game passes time 0 (play now); a future time plays now too,
+// the scheduling offset is not reproduced. Flags share Play's low bits.
+BUFFER(PlayEx, 4) {
+    g_stat_plays++;
+>>>>>>> ff
     v.playing = true;
     v.looping = a[3] & 1;
     if (a[3] & 2) v.pos = 0;
@@ -813,7 +922,14 @@ BUFFER(StopEx, 4) {
     v.playing = false;
     return 0;
 }
+<<<<<<< tmnt
 // (this, 0 resume / 1 pause / 2 resume with the synch playback flag), as the stream's (FIFA Street 0x266DF4)
+=======
+// (this, mode): 1 pauses, 2 pauses until IDirectSound_SynchPlayback, 0 resumes.
+// Wired from the guest's xtlid 0xB0057 entry, whose original code forwards the
+// mode to the buffer's inner object; on a host buffer object that inner
+// pointer is null and the guest code faults reading it.
+>>>>>>> ff
 BUFFER(Pause, 2) {
     v.paused = a[1] == 1;
     v.sync = a[1] == 2;
@@ -833,6 +949,14 @@ BUFFER(SetLoopRegion, 3) {
     if (a[1] > v.play_len || a[2] > v.play_len - a[1]) return 0x88780032u;
     v.loop_start = a[1];
     v.loop_len = a[2] ? a[2] : v.play_len - a[1];
+    return 0;
+}
+// (this, count, DSBPOSITIONNOTIFY[]): 8-byte entries of (offset, event). The mixer sets each
+// event as the play cursor passes its offset; see Render.
+BUFFER(SetNotificationPositions, 3) {
+    v.notify.clear();
+    for (uint32_t i = 0; a[2] && i < std::min<uint32_t>(a[1], 64); i++)
+        v.notify.emplace_back(R32(a[2] + i * 8), R32(a[2] + i * 8 + 4));
     return 0;
 }
 BUFFER(GetStatus, 2) {
@@ -951,6 +1075,8 @@ HLE_STDCALL(DirectSoundCreateStream, 2) {
     SetBins(v, R32(desc + 20));
     v.is3d = flags & 0x10;  // DSBCAPS_CTRL3D
     v.headroom = DefaultHeadroom(flags);
+    g_stat_streams++;
+    LOGI("dsound: stream #%llu obj=%08X tag=%X ch=%u rate=%u bits=%u align=%u maxpk=%u flags=%08X bins=%u cb=%08X", (unsigned long long)g_stat_streams, obj, v.tag, v.channels, v.rate, v.bits, v.align, v.max_packets, flags, v.nbins, v.callback);
     W32(a[1], obj);
     return 0;
 }
@@ -1013,6 +1139,7 @@ STREAM(GetInfo, 2) {
     return 0;
 }
 STREAM(GetStatus, 2) {
+    g_stat_getstatus++;
     W32(a[1], v.packets.size() < v.max_packets ? 1u : 0u);  // XMEDIASTATUS_ACCEPT_INPUT
     return 0;
 }
@@ -1020,6 +1147,9 @@ STREAM(Process, 3) {
     uint32_t in = a[1];
     if (!in) return 0;
     Packet pk{R32(in), R32(in + 4), R32(in + 8), R32(in + 12), R32(in + 16)};
+    g_stat_process++;
+    g_stat_process_bytes += pk.size;
+    LOG_FIRST(24, "dsound: process #%llu obj=%08X data=%08X size=%u tag=%X ch=%u rate=%u queued=%u", (unsigned long long)g_stat_process, v.obj, pk.data, pk.size, v.tag, v.channels, v.rate, unsigned(v.packets.size()) + 1);
     if (pk.completed_ptr) W32(pk.completed_ptr, 0);
     if (pk.status_ptr) W32(pk.status_ptr, kPacketPending);
     v.packets.push_back(pk);

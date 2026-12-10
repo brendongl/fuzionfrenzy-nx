@@ -2,10 +2,14 @@
 // takes at call time (state changes, resource headers, indices, rects) and goes on; vertex, texture and surface memory
 // are read when the draw runs, as the console's GPU reads them after the call returns. The XDK's fences, busy checks
 // and locks wait for that.
+<<<<<<< tmnt
 #ifdef __SWITCH__
 // the Switch (ARM): NEON in place of SSE, the thread unnamed (Black-Android's src/d3d/render_thread.cpp)
 #include <arm_neon.h>
 #else
+=======
+#if defined(_WIN32)
+>>>>>>> ff
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -13,6 +17,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <pthread.h>
+#endif
 #include <smmintrin.h>
 #endif
 
@@ -20,6 +27,7 @@
 #include <bit>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -99,13 +107,15 @@ struct Batch {
 };
 
 // the plain data in State, around its shader pointers and the resource headers (sent as copies); of the transforms only
-// view, projection, texture and world are drawn with
+// view, projection, texture and world are drawn with. The last ends at State::dirty, which is no API state.
 struct Range {
     size_t off, len;
 };
 size_t At(const State& s, const void* p) { return size_t(static_cast<const uint8_t*>(p) - reinterpret_cast<const uint8_t*>(&s)); }
 std::vector<Range> StateRanges() {
     static const State s;
+    if (At(s, &s.dirty) + sizeof(s.dirty) != sizeof(State))
+        LOGE("render thread: State::dirty is not State's last member, the state after it is never sent");
     return {
         {At(s, &s.simple), At(s, &s.textures) - At(s, &s.simple)},
         {At(s, &s.index_buffer), At(s, &s.vs) - At(s, &s.index_buffer)},
@@ -114,11 +124,25 @@ std::vector<Range> StateRanges() {
         {At(s, &s.transforms[2]), 2 * sizeof(s.transforms[0])},
         {At(s, &s.transforms[16]), 4 * sizeof(s.transforms[0])},
         {At(s, &s.transforms[256]), sizeof(s.transforms[0])},
-        {At(s, &s.material), sizeof(State) - At(s, &s.material)},
+        {At(s, &s.material), At(s, &s.dirty) - At(s, &s.material)},
     };
 }
 
-// equal bytes, 16 at a time: most of the state is compared on every draw
+// Those ranges in the pieces SendState compares and sends, in order of offset: each inside one 64 byte block of
+// State::dirty, so the pieces of a block are a run
+std::vector<Range> StatePieces() {
+    std::vector<Range> pieces;
+    for (const Range& r : StateRanges())
+        for (size_t off = r.off, end = r.off + r.len; off < end;) {
+            size_t to = std::min(end, (off / State::kBlock + 1) * State::kBlock);
+            pieces.push_back({off, to - off});
+            off = to;
+        }
+    std::sort(pieces.begin(), pieces.end(), [](const Range& a, const Range& b) { return a.off < b.off; });
+    return pieces;
+}
+
+// equal bytes, 16 at a time
 bool Same(const uint8_t* a, const uint8_t* b, size_t n) {
     size_t i = 0;
 #ifdef __SWITCH__
@@ -154,6 +178,7 @@ bool Same(const uint8_t* a, const uint8_t* b, size_t n) {
 using Clock = std::chrono::steady_clock;
 uint64_t Ns(Clock::time_point t) { return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - t).count()); }
 
+<<<<<<< tmnt
 // the recording's own timing. BREXTREME: on the Switch the system counter, one register read (as libnx's
 // armGetSystemTick, 19.2 MHz): steady_clock::now, twice a draw, was 1.5 % of the title thread on the console
 #ifdef __SWITCH__
@@ -179,6 +204,34 @@ class Threaded final : public Backend {
 public:
     explicit Threaded(std::unique_ptr<Backend> inner) : inner_(std::move(inner)), ranges_(StateRanges()) {
         g_vsc_generation_valid = true;  // every state the inner backend sees comes through Execute
+=======
+// perf diagnostic: when a leaf started, read off the clock only with XBE_PERF
+struct PerfTimer {
+    bool on = diag::Perf();
+    Clock::time_point t = on ? Clock::now() : Clock::time_point{};
+    void Add(std::atomic<uint64_t>& leaf) const {
+        if (on) leaf += Ns(t);
+    }
+};
+
+constexpr uint32_t kUnmarkedLogs = 32;  // XBE_STATE_VERIFY: state pieces named at most
+
+class Threaded final : public Backend {
+public:
+    explicit Threaded(std::unique_ptr<Backend> inner) : inner_(std::move(inner)), pieces_(StatePieces()) {
+        for (uint32_t i = 0; i < pieces_.size(); i++) {
+            auto& [from, end] = block_pieces_[pieces_[i].off / State::kBlock];
+            if (from == end) from = uint16_t(i);
+            end = uint16_t(i + 1);
+        }
+        reported_.resize(pieces_.size());
+        if (verify_)
+            LOGR("render thread: XBE_STATE_VERIFY, all %zu state pieces compared on every command, a change no write "
+                 "marked is logged",
+                 pieces_.size());
+        else if (all_)
+            LOGR("render thread: XBE_NO_STATE_DIRTY, all %zu state pieces compared on every command", pieces_.size());
+>>>>>>> ff
         ring_ = mem::AllocSystem(kHeaderRing, 64);
         if (std::getenv("SHADOW_TRACK_STATE")) g_track_state = true;  // off the Switch: on by the environment
         // each 64 byte block cut to the ranges it overlaps, once: SendState did this for every written block of every draw
@@ -214,9 +267,14 @@ public:
     bool Init(uint32_t width, uint32_t height) override { return inner_->Init(width, height); }
 
     void Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) override {
+<<<<<<< tmnt
         const Stamp t = StampNow();
         perf_draws_++;
+=======
+        PerfTimer perf;  // the capture leaf and its state part start together
+>>>>>>> ff
         SendState(s);
+        perf.Add(g_perf_sendstate_ns);
         Cmd c{Op::Draw};
         c.a = prim;
         c.b = start;
@@ -249,6 +307,7 @@ public:
         }
         Written(s.rt);
         if (cur_->cmds.size() >= kBatchCommands) Submit();
+<<<<<<< tmnt
         // Diagnostic only: distinguish reused guest vertex memory from decode/state errors.
         static const bool sync_draws = std::getenv("SHADOW_SYNC_DRAWS") != nullptr;
         // The validated STREET path is also the default for direct EXE launches.
@@ -269,7 +328,15 @@ public:
 
     void Clear(const State& s, uint32_t count, const uint8_t* rects, uint32_t flags, uint32_t color, float z, uint32_t stencil) override {
         const Stamp t = StampNow();
+=======
+        perf.Add(g_perf_capture_ns);
+    }
+
+    void Clear(const State& s, uint32_t count, const uint8_t* rects, uint32_t flags, uint32_t color, float z, uint32_t stencil) override {
+        PerfTimer perf;
+>>>>>>> ff
         SendState(s);
+        perf.Add(g_perf_sendstate_ns);
         Cmd c{Op::Clear};
         c.a = count;
         c.b = flags;
@@ -284,13 +351,21 @@ public:
         Use(s.rt.header);
         Use(s.zs.header);
         if (flags & kClearTarget) Written(s.rt);
+<<<<<<< tmnt
         g_perf_capture_ns += StampNs(t);
+=======
+        perf.Add(g_perf_capture_ns);
+>>>>>>> ff
     }
 
     // rects, points and the surfaces' headers are taken now; the copy itself, CPU or GPU, runs in order like the
     // console's. data: the two headers' snapshots; b, c: rects and points in the batch's bytes, 1 based (0 none)
     void Copy(const Surface& src, const Surface& dst, uint32_t count, uint32_t src_rects, uint32_t dst_points) override {
+<<<<<<< tmnt
         const Stamp t = StampNow();
+=======
+        PerfTimer perf;
+>>>>>>> ff
         Cmd c{Op::Copy};
         c.a = count;
         c.s1 = src;
@@ -303,6 +378,7 @@ public:
         Use(src.header);
         Use(dst.header);
         Written(dst);
+<<<<<<< tmnt
         g_perf_capture_ns += StampNs(t);
     }
 
@@ -313,26 +389,37 @@ public:
         placed_title_ = true;
 #endif
         const Stamp t = StampNow();
+=======
+        perf.Add(g_perf_capture_ns);
+    }
+
+    void Present(const Surface& front) override {
+        PerfTimer perf;
+>>>>>>> ff
         Cmd c{Op::Present};
         c.s1 = front;
         c.data = PutHeader(front.header);
         cur_->cmds.push_back(c);
         Use(front.header);
         uint64_t id = Submit();
+<<<<<<< tmnt
         g_perf_capture_ns += StampNs(t);
         FlushPerf();
+=======
+        perf.Add(g_perf_capture_ns);
+>>>>>>> ff
         // the title records one frame while the one before it draws
         Wait(last_present_, WaitFor::Frame, nullptr);
         last_present_ = id;
     }
 
-    void Sync(uint32_t data, uint32_t) override { ReadBack(data, false); }
+    void Sync(uint32_t data, uint32_t size) override { ReadBack(data, false, size); }
 
-    void SyncLate(uint32_t data) override {
-        if (!inner_->DeliverLate(data)) {
+    void SyncLate(uint32_t data, uint32_t size) override {
+        if (!inner_->DeliverLate(data, size)) {
             if (diag::Perf()) LOG_FIRST(16, "render thread: no finished copy of %08X for a NOOVERWRITE lock, reading it back now", data);
             written_.insert(data);
-            ReadBack(data, true);
+            ReadBack(data, true, size);
         }
         Cmd c{Op::RecordLate};
         c.a = data;
@@ -422,7 +509,7 @@ private:
         return uint32_t(at);
     }
 
-    void ReadBack(uint32_t data, bool late) {
+    void ReadBack(uint32_t data, bool late, uint32_t size) {
         // only surfaces the GPU wrote since the last read-back hold anything newer than guest memory
         if (data == last_written_) last_written_ = 0;
         if (!written_.erase(data)) return;
@@ -431,6 +518,7 @@ private:
             LOGI("render thread: read-back of %08X for %s", data, late ? "a NOOVERWRITE lock without a finished copy" : "a lock / BlockOnResource");
         Cmd c{Op::Sync};
         c.a = data;
+        c.b = size;
         cur_->cmds.push_back(c);
         Wait(Submit(), WaitFor::ReadBack, "read-back");
     }
@@ -511,11 +599,14 @@ private:
         std::memcpy(cur_->bytes.data() + at + 8, value, n);
     }
 
-    // what changed since the last command, in 64 byte pieces
+    // What changed since the last command, in pieces of at most 64 bytes: those in the blocks of State marked written
+    // since, or with XBE_NO_STATE_DIRTY or XBE_STATE_VERIFY every piece. In order of offset either way.
     void SendState(const State& s) {
         const uint8_t* now = reinterpret_cast<const uint8_t*>(&s);
+        const uint8_t* sent = reinterpret_cast<const uint8_t*>(&sent_);
         Cmd c{Op::State};
         size_t first = cur_->bytes.size();
+<<<<<<< tmnt
         // STREET: blocks of simple and vsc nobody wrote since the last send are equal to what was sent
         const bool track = g_track_state;
         const uint8_t* sent = reinterpret_cast<const uint8_t*>(&sent_);
@@ -569,6 +660,43 @@ private:
             HeaderAt(&sent_.rt.header, s.rt.header);
             HeaderAt(&sent_.zs.header, s.zs.header);
         }
+=======
+        // a word at a time, with an exchange: a mark made after its word is taken stays for the next command
+        std::array<uint64_t, State::kDirtyWords> marks;
+        for (size_t w = 0; w < marks.size(); w++)
+            marks[w] = s.dirty.words[w].load(std::memory_order_relaxed)
+                           ? s.dirty.words[w].exchange(0, std::memory_order_acquire)
+                           : 0;
+        if (all_) {
+            for (uint32_t i = 0; i < pieces_.size(); i++) {
+                const Range& p = pieces_[i];
+                size_t b = p.off / State::kBlock;
+                if (verify_ && !(marks[b / 64] >> (b % 64) & 1)) Unmarked(i, now);
+                Delta(sent + p.off, now + p.off, p.len);
+            }
+        } else {
+            for (size_t w = 0; w < marks.size(); w++)
+                for (uint64_t bits = marks[w]; bits; bits &= bits - 1) {
+                    auto [from, end] = block_pieces_[w * 64 + size_t(std::countr_zero(bits))];
+                    for (uint32_t i = from; i < end; i++)
+                        Delta(sent + pieces_[i].off, now + pieces_[i].off, pieces_[i].len);
+                }
+        }
+        std::array<uint32_t, 4> textures;
+        for (size_t i = 0; i < 4; i++) textures[i] = Header(s.textures[i]);
+        Delta(&sent_.textures, &textures, sizeof(textures));
+        std::array<uint32_t, 4> palettes;
+        for (size_t i = 0; i < 4; i++) palettes[i] = Header(s.palettes[i]);
+        Delta(&sent_.palettes, &palettes, sizeof(palettes));
+        auto streams = s.streams;
+        for (auto& st : streams) st.vb = Header(st.vb);
+        Delta(&sent_.streams, &streams, sizeof(streams));
+        Surface rt = s.rt, zs = s.zs;
+        rt.header = Header(rt.header);
+        zs.header = Header(zs.header);
+        Delta(&sent_.rt, &rt, sizeof(rt));
+        Delta(&sent_.zs, &zs, sizeof(zs));
+>>>>>>> ff
         if (s.vs.get() != sent_.vs.get()) {
             sent_.vs = s.vs;
             c.vs = int32_t(cur_->vs.size());
@@ -583,6 +711,24 @@ private:
         c.data = uint32_t(first);
         c.size = uint32_t(cur_->bytes.size() - first);
         cur_->cmds.push_back(c);
+    }
+
+    // XBE_STATE_VERIFY: a piece no mark covered differs from what was sent, so a writer of State did not mark it. Named
+    // once per piece, the first kUnmarkedLogs, at the level every build writes.
+    void Unmarked(uint32_t i, const uint8_t* now) {
+        const Range& p = pieces_[i];
+        const uint8_t* sent = reinterpret_cast<const uint8_t*>(&sent_);
+        if (reported_[i] || unmarked_ >= kUnmarkedLogs || Same(sent + p.off, now + p.off, p.len)) return;
+        reported_[i] = 1;
+        unmarked_++;
+        size_t at = p.off;
+        while (sent[at] == now[at]) at++;
+        at &= ~size_t(3);  // pieces are whole dwords
+        uint32_t was, is;
+        std::memcpy(&was, sent + at, 4);
+        std::memcpy(&is, now + at, 4);
+        LOGR("render thread: state bytes %zu-%zu changed with no mark, the dword at byte %zu %08X -> %08X", p.off,
+             p.off + p.len - 1, at, was, is);
     }
 
     // resources by guest header: the batch that last read them
@@ -645,14 +791,22 @@ private:
     }
 
     void Run() {
+<<<<<<< tmnt
 #ifndef __SWITCH__
+=======
+#if defined(_WIN32)
+>>>>>>> ff
         using SetDescription = HRESULT(WINAPI*)(HANDLE, PCWSTR);
         if (auto set = reinterpret_cast<SetDescription>(
                 reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription"))))
             set(GetCurrentThread(), L"render");
 #else
+<<<<<<< tmnt
         if (shadow_profile_thread) shadow_profile_thread("render");
         if (shadow_place_thread) shadow_place_thread(1);
+=======
+        pthread_setname_np(pthread_self(), "render");  // 15 chars plus NUL is the kernel's limit
+>>>>>>> ff
 #endif
         for (;;) {
             Batch* b;
@@ -748,6 +902,7 @@ private:
                 }
                 break;
             case Op::Clear: inner_->Clear(state_, c.a, c.size ? data : nullptr, c.b, c.c, c.f, c.d); break;
+<<<<<<< tmnt
             case Op::Copy: {
                 // the headers' copies and the rects and points where the backend reads them, in the header ring
                 Surface src = c.s1, dst = c.s2;
@@ -765,6 +920,11 @@ private:
                 break;
             }
             case Op::Sync: inner_->Sync(c.a, 0); break;
+=======
+            case Op::Copy: inner_->Copy(c.s1, c.s2, c.a, c.b, c.c); break;
+            case Op::Present: inner_->Present(c.s1); break;
+            case Op::Sync: inner_->Sync(c.a, c.b); break;
+>>>>>>> ff
             case Op::RecordLate: inner_->RecordLate(c.a); break;
             case Op::Flush: inner_->Flush(); break;
             case Op::Gamma: inner_->SetGamma(data); break;
@@ -774,9 +934,20 @@ private:
     }
 
     std::unique_ptr<Backend> inner_;
+<<<<<<< tmnt
     std::vector<Range> ranges_;
     std::vector<Range> pieces_;       // the written blocks' ranges, block by block
     std::vector<uint32_t> piece_at_;  // pieces_ of block b: [piece_at_[b], piece_at_[b + 1])
+=======
+    // XBE_STATE_VERIFY: every state piece compared, and a change no mark covered logged; XBE_NO_STATE_DIRTY: every
+    // piece compared, as before the marks
+    const bool verify_ = std::getenv("XBE_STATE_VERIFY") != nullptr;
+    const bool all_ = verify_ || std::getenv("XBE_NO_STATE_DIRTY") != nullptr;
+    std::vector<Range> pieces_;
+    std::array<std::pair<uint16_t, uint16_t>, State::kDirtyWords * 64> block_pieces_{};  // a block's pieces, [from, end)
+    std::vector<uint8_t> reported_;  // XBE_STATE_VERIFY: pieces named
+    uint32_t unmarked_ = 0;
+>>>>>>> ff
 
     // the render thread: the header copies in the ring (Header)
     uint32_t ring_ = 0;  // set once before the thread starts, read by both
