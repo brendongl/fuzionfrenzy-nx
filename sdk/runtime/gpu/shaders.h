@@ -11,10 +11,12 @@ namespace gpu {
 
 enum TexKind : uint8_t { kTexNone, kTex2D, kTex3D, kTexCube };
 
-// fuzionfrenzy-nx: XDK 3925 numbers D3DTEXTUREOP as Direct3D 8 on the PC does (13 BLENDTEXTUREALPHA, 14 BLENDFACTORALPHA,
-// 15 BLENDTEXTUREALPHAPM, 16 BLENDCURRENTALPHA, 22 BUMPENVMAP .. 26 LERP); the generator works in later XDKs' numbering
-// (13 BLENDCURRENTALPHA .. 16 BLENDTEXTUREALPHAPM, 22 DOTPRODUCT3, 23 MULTIPLYADD, 24 LERP, 25/26 BUMPENVMAP*). Set when
-// the title's XDK is that old.
+// fuzionfrenzy-nx workaround (root cause not found): read the fixed-function D3DTEXTUREOP values 13-16 and 22-26 in
+// the PC Direct3D 8 order (13 BLENDTEXTUREALPHA, 14 BLENDFACTORALPHA, 15 BLENDTEXTUREALPHAPM, 16 BLENDCURRENTALPHA,
+// 22 BUMPENVMAP .. 26 LERP) instead of the later XDKs' order the generator uses. In practice only op 14 occurs: as
+// BLENDTEXTUREALPHA, Knockout, Sumo and one pool arena add whole textures and shade flat white or chrome; as
+// BLENDFACTORALPHA (texture factor alpha 0) those passes vanish, which matches the game's own previews, but Energy Ball
+// and Victim then lose glow effects that need BLENDTEXTUREALPHA. Setting texop_workaround.
 inline bool g_top_dx8_order = false;
 
 struct TexInfo {

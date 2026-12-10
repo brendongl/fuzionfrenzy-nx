@@ -44,10 +44,12 @@ interface is kept as it was.
 - `sdk/runtime/gpu/shaders.cpp`: a fixed-function texture stage with no texture reads zero instead of white, as the
   console's disabled texture unit does. Fuzion Frenzy leaves stage 1 blending by an absent texture's alpha in some
   arenas, which made their floors flat white.
-- `sdk/runtime/gpu/shaders.h`, `shaders.cpp`, `switch/main.cpp`: XDK 3925's D3DTEXTUREOP values follow the PC's Direct3D 8
-  order (13 BLENDTEXTUREALPHA, 14 BLENDFACTORALPHA, 15 BLENDTEXTUREALPHAPM, 16 BLENDCURRENTALPHA, 22-26 BUMPENVMAP to
-  LERP); the fixed-function pixel key maps them to the later order the generator uses (`gpu::g_top_dx8_order`, setting
-  `xdk3925_texture_ops`, default on).
+- `sdk/runtime/gpu/shaders.h`, `shaders.cpp`, `switch/main.cpp`: a workaround, not a fix. The fixed-function pixel key
+  can read D3DTEXTUREOP 13-16 and 22-26 in the PC Direct3D 8 order (`gpu::g_top_dx8_order`, setting `texop_workaround`,
+  default on). Only op 14 occurs in this game: as BLENDFACTORALPHA (factor alpha 0) Knockout's, Sumo's and a pool
+  arena's white passes vanish as in the game's previews, but Energy Ball and Victim need it as BLENDTEXTUREALPHA. The
+  real cause of those passes showing on the Switch is not known (ruled out: A1R5G5B5 decoding, material sources,
+  NULL textures).
 - `switch/audio.cpp`: the output level in the log every 10 s, and an optional 30 s WAV capture (`capture_audio`).
 - `switch/main.cpp`, `switch/game_files.cpp`, `switch/menu.cpp`, `switch/CMakeLists.txt`: the SD card folder
   `sdmc:/switch/fuzionfrenzy`, title ID `4D530002` and the XBE's SHA-1, the game's name, the NACP.

@@ -28,10 +28,13 @@ Known issues:
 - Some minigame instruction screens show "A :" with no action text after it (not checked against the original yet).
 
 Fixed here: arenas whose floors and walls shaded flat white (the PC port this one is built from has the same fault).
-Two causes: the game leaves a second texture stage switched on with no texture in it, which the renderer read as white
-where the console reads zero; and XDK 3925 numbers its texture-stage operations as Direct3D 8 on the PC does, not as
-the later XDKs the renderer was written for (Knockout's ice arena blended a whole texture in where the game meant to
-fade it in). `xdk3925_texture_ops = false` in `settings.toml` turns the second fix off.
+The game leaves a second texture stage switched on with no texture in it; the renderer read the missing texture as
+white, where the console reads zero.
+
+Worked around, cause not found: in Knockout, Sumo and one pool arena an extra blended pass still shaded the arena flat
+white or chrome. By default the port reads one texture blending mode (op 14) differently, which removes those passes
+and matches the game's own preview pictures, but Energy Ball and Victim then lose some glow and light effects (Energy
+Ball's green floor fog and lamp beams). `texop_workaround = false` in `settings.toml` swaps one problem for the other.
 
 ## How it works
 
