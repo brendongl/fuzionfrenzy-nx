@@ -698,6 +698,9 @@ private:
 
     void Execute(const Batch& b, const Cmd& c) {
         const uint8_t* data = b.bytes.data() + c.data;
+        // fuzionfrenzy-nx: draws the backend holds back are drawn before anything but another draw or a change of the
+        // vertex streams alone (each held draw has its vertices copied already)
+        if (c.op != Op::Draw && c.op != Op::State && inner_->BatchPending()) inner_->FlushBatch();
         switch (c.op) {
             case Op::State: {
                 uint8_t* s = reinterpret_cast<uint8_t*>(&state_);
@@ -705,6 +708,24 @@ private:
                                     vsc_end = vsc_at + sizeof(state_.vsc);
                 static const size_t streams_at = size_t(reinterpret_cast<const uint8_t*>(&state_.streams) - s),
                                     streams_end = streams_at + sizeof(state_.streams);
+                if (inner_->BatchPending()) {
+                    bool change = c.vs >= 0 || c.ps >= 0;
+                    for (const uint8_t *p = data, *next; !change && p < data + c.size; p = next) {
+                        uint32_t head[2];
+                        std::memcpy(head, p, 8);
+                        next = p + 8 + head[1];
+                        if (head[0] & kHeaderRecord) {
+                            const size_t lo = head[0] & ~kHeaderRecord;
+                            const uint32_t at = Resolve(p + 8);
+                            change = std::memcmp(s + lo, &at, 4) != 0;
+                        } else {
+                            const size_t lo = head[0], hi = lo + head[1];
+                            if (lo >= streams_at && hi <= streams_end) continue;
+                            change = std::memcmp(s + lo, p + 8, head[1]) != 0;
+                        }
+                    }
+                    if (change) inner_->FlushBatch();
+                }
                 bool vsc_changed = false, other_changed = c.vs >= 0 || c.ps >= 0;
                 for (const uint8_t *p = data, *next; p < data + c.size; p = next) {
                     uint32_t head[2];

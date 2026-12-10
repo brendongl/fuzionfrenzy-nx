@@ -414,6 +414,12 @@ public:
     void Clear(const State& s, uint32_t count, const uint8_t* rects, uint32_t flags, uint32_t color, float z,
                uint32_t stencil) override;
     void Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) override;
+    // fuzionfrenzy-nx: consecutive small unindexed strips and lists with the same state, drawn as one indexed list
+    void FlushBatch() override {
+        DK_GATE();
+        FlushBatchLocked();
+    }
+    bool BatchPending() const override { return batch_.draws != 0; }
     void Copy(const Surface& src, const Surface& dst, uint32_t count, uint32_t src_rects, uint32_t dst_points) override;
     void Present(const Surface& front) override;
     void Sync(uint32_t data, uint32_t size) override;
@@ -621,6 +627,20 @@ private:
     float scale_ = 1.0f;
     bool sharp_ = false;  // Shadow-nx: app::g_sharp_scene the targets were made with
     Assembled asm_;
+    struct StripBatch {
+        uint32_t draws = 0, verts = 0, prim = 0;
+        const State* s = nullptr;
+        Assembled a;
+        std::array<std::vector<uint8_t>, 16> bytes;
+        std::vector<uint32_t> idx;
+    };
+    StripBatch batch_;
+    uint64_t batch_draws_in_ = 0, batch_flushes_ = 0;
+    bool Batchable(uint32_t prim, const uint8_t* indices, uint32_t count, const Assembled& a) const;
+    bool BatchFits(uint32_t prim, const Assembled& a) const;
+    void AppendBatch(const State& s, uint32_t prim, uint32_t count, const Assembled& a);
+    void FlushBatchLocked();
+    void DrawAssembled(const State& s, Assembled& a);
     std::unordered_map<uint32_t, Late> late_;
     std::mutex late_lock_;
     uint64_t presents_ = 0;
@@ -1764,6 +1784,108 @@ void DekoBackend::BindState(const State& s, const Assembled& a, const DrawShader
     dkCmdBufBindColorWriteState(cmd, &cw);
 }
 
+// fuzionfrenzy-nx: Fuzion Frenzy draws thousands of tiny unindexed triangle strips a frame from the same state
+// (90% of ~6500 draws in a minigame), each a full draw on the render thread. Consecutive ones are gathered here and
+// drawn as one indexed triangle list when the render thread flushes (before any state change but the vertex streams,
+// and before every other command), so the order and the state of every draw are kept.
+constexpr uint32_t kBatchMaxVerts = 8192, kBatchMaxDrawVerts = 256;
+bool g_ff_batch = true;
+
+bool DekoBackend::Batchable(uint32_t prim, const uint8_t* indices, uint32_t count, const Assembled& a) const {
+    if (!g_ff_batch || !gpu::g_vsc_generation_valid || indices || (prim != 5 && prim != 6)) return false;
+    if (count < 3 || count > kBatchMaxDrawVerts || !a.vertices.empty() || a.index_count || a.native_prim ||
+        a.base_vertex || !a.buffer_count || a.vertex_count != count || a.draw_count != count ||
+        a.topology != Topology::Triangles || a.strip != (prim == 6))
+        return false;
+    for (uint32_t i = 0; i < a.buffer_count; i++)
+        if (!a.buffers[i].src || !a.buffers[i].stride || a.buffers[i].bytes < count * a.buffers[i].stride) return false;
+    return true;
+}
+
+bool DekoBackend::BatchFits(uint32_t prim, const Assembled& a) const {
+    const Assembled& b = batch_.a;
+    if (batch_.verts + a.vertex_count > kBatchMaxVerts) return false;
+    if (a.regs != b.regs || a.decode != b.decode || a.pretransformed != b.pretransformed ||
+        a.buffer_count != b.buffer_count || std::memcmp(a.elements.data(), b.elements.data(), sizeof(a.elements)))
+        return false;
+    for (uint32_t i = 0; i < a.buffer_count; i++)
+        if (a.buffers[i].stride != b.buffers[i].stride) return false;
+    (void)prim;
+    return true;
+}
+
+void DekoBackend::AppendBatch(const State& s, uint32_t prim, uint32_t count, const Assembled& a) {
+    StripBatch& bt = batch_;
+    if (!bt.draws) {
+        bt.s = &s;
+        bt.prim = prim;
+        bt.verts = 0;
+        bt.idx.clear();
+        bt.a.regs = a.regs;
+        bt.a.decode = a.decode;
+        bt.a.pretransformed = a.pretransformed;
+        bt.a.elements = a.elements;
+        bt.a.buffer_count = a.buffer_count;
+        for (uint32_t i = 0; i < a.buffer_count; i++) {
+            bt.bytes[i].clear();
+            bt.a.buffers[i].stride = a.buffers[i].stride;
+        }
+    }
+    for (uint32_t i = 0; i < a.buffer_count; i++) {
+        const uint8_t* src = a.buffers[i].src;
+        bt.bytes[i].insert(bt.bytes[i].end(), src, src + size_t(count) * a.buffers[i].stride);
+    }
+    const uint32_t base = bt.verts;
+    if (prim == 6) {
+        for (uint32_t j = 0; j + 2 < count; j++) {
+            if (j & 1) bt.idx.insert(bt.idx.end(), {base + j + 1, base + j, base + j + 2});
+            else bt.idx.insert(bt.idx.end(), {base + j, base + j + 1, base + j + 2});
+        }
+    } else {
+        for (uint32_t j = 0; j + 2 < count; j += 3) bt.idx.insert(bt.idx.end(), {base + j, base + j + 1, base + j + 2});
+    }
+    bt.verts += count;
+    bt.draws++;
+    batch_draws_in_++;
+}
+
+void DekoBackend::FlushBatchLocked() {
+    StripBatch& bt = batch_;
+    if (!bt.draws) return;
+    const uint32_t draws = bt.draws;
+    bt.draws = 0;
+    if (bt.idx.empty()) return;
+    Assembled& b = bt.a;
+    for (uint32_t i = 0; i < b.buffer_count; i++) {
+        b.buffers[i].src = bt.bytes[i].data();
+        b.buffers[i].bytes = uint32_t(bt.bytes[i].size());
+    }
+    b.vertices.clear();
+    b.indices.clear();
+    b.vertex_count = bt.verts;
+    b.topology = Topology::Triangles;
+    b.strip = false;
+    b.index_src = bt.idx.data();
+    b.index16 = false;
+    b.index_count = uint32_t(bt.idx.size());
+    b.draw_count = 0;
+    b.base_vertex = 0;
+    b.native_prim = 0;
+    batch_flushes_++;
+    (void)draws;
+    DrawAssembled(*bt.s, b);
+}
+
+// fuzionfrenzy-nx: what the title's draws look like, for batching decisions (logged with the perf lines)
+struct FfDrawStats {
+    uint64_t n = 0, same_state = 0, same_all = 0, dup = 0, same_src = 0, indexed = 0, verts = 0;
+    uint64_t prim[11] = {}, size[4] = {};
+};
+FfDrawStats g_ffds;
+uint64_t g_ff_last_sig = 0, g_ff_last_gen = 0, g_ff_last_vsc = 0;
+const void* g_ff_last_src = nullptr;
+uint32_t g_ff_last_prim = 99;
+
 void DekoBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     DK_GATE();
     diag_draws_++;
@@ -1776,7 +1898,45 @@ void DekoBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t c
     };
     Assembled& a = asm_;
     if (!Assemble(s, prim, start, count, indices, a)) return;
+    {
+        FfDrawStats& d = g_ffds;
+        d.n++;
+        if (prim < 11) d.prim[prim]++;
+        const uint32_t vc = a.index_count ? a.index_count : a.draw_count;
+        d.verts += vc;
+        d.size[vc <= 6 ? 0 : vc <= 32 ? 1 : vc <= 256 ? 2 : 3]++;
+        if (a.index_count) d.indexed++;
+        const uint64_t gen = gpu::g_vsc_generation_valid ? gpu::g_state_generation : 0;
+        const uint64_t vsc = gpu::g_vsc_generation_valid ? gpu::g_vsc_generation : 0;
+        const void* src = a.buffer_count ? a.buffers[0].src : nullptr;
+        uint64_t sig = prim * 0x9E3779B97F4A7C15ull ^ (uint64_t(start) << 20) ^ count ^ (uint64_t(uintptr_t(indices)) << 7) ^
+                       (uint64_t(uintptr_t(src)) << 3) ^ gen * 31 ^ vsc * 131;
+        if (gen && gen == g_ff_last_gen && prim == g_ff_last_prim) {
+            d.same_state++;
+            if (vsc == g_ff_last_vsc) d.same_all++;
+        }
+        if (sig == g_ff_last_sig) d.dup++;
+        if (src && src == g_ff_last_src) d.same_src++;
+        g_ff_last_sig = sig; g_ff_last_gen = gen; g_ff_last_vsc = vsc; g_ff_last_src = src; g_ff_last_prim = prim;
+    }
     phase(kPhAssemble);
+    if (Batchable(prim, indices, count, a)) {
+        if (batch_.draws && !BatchFits(prim, a)) FlushBatchLocked();
+        AppendBatch(s, prim, count, a);
+        phase(kPhAssemble);
+        return;
+    }
+    if (batch_.draws) FlushBatchLocked();
+    DrawAssembled(s, a);
+}
+
+void DekoBackend::DrawAssembled(const State& s, Assembled& a) {
+    uint64_t t = TickNs(), t2;
+    auto phase = [&](Phase p) {
+        t2 = TickNs();
+        phase_ns_[p] += t2 - t;
+        t = t2;
+    };
 
     Target* rt = EnsureTarget(s.rt, false);
     Target* ds = s.rs[kRsZEnable] || s.rs[kRsStencilEnable] ? EnsureTarget(s.zs, true) : nullptr;
@@ -1972,6 +2132,7 @@ void DekoBackend::ClearTarget(Target& t, const State& s, uint32_t count, const u
 void DekoBackend::Clear(const State& s, uint32_t count, const uint8_t* rects, uint32_t flags, uint32_t color, float z,
                         uint32_t stencil) {
     DK_GATE();
+    FlushBatchLocked();
     Target* rt = (flags & kClearTarget) ? EnsureTarget(s.rt, false) : nullptr;
     Target* ds = (flags & (kClearZ | kClearStencil)) ? EnsureTarget(s.zs, true) : nullptr;
     for (Target* t : {rt, ds})
@@ -1980,6 +2141,7 @@ void DekoBackend::Clear(const State& s, uint32_t count, const uint8_t* rects, ui
 
 void DekoBackend::Copy(const Surface& src, const Surface& dst, uint32_t count, uint32_t src_rects, uint32_t dst_points) {
     DK_GATE();
+    FlushBatchLocked();
     Target* src_t = FindTarget(src, false);
     if (!src_t || !src_t->drawn) {
         if (!CopySurfaceMemory(src, dst, count, src_rects, dst_points)) {
@@ -2031,6 +2193,7 @@ void DekoBackend::Copy(const Surface& src, const Surface& dst, uint32_t count, u
 
 void DekoBackend::Sync(uint32_t data, uint32_t) {
     DK_GATE();
+    FlushBatchLocked();
     SyncLocked(data);
 }
 
@@ -2063,6 +2226,7 @@ void DekoBackend::SyncLate(uint32_t data) {
 bool DekoBackend::DeliverLate(uint32_t data) {
     std::lock_guard gate(g_gate);
     if (g_stopped) return false;
+    FlushBatchLocked();
     std::lock_guard lock(late_lock_);
     auto it = late_.find(data);
     if (it == late_.end()) return false;
@@ -2089,6 +2253,7 @@ bool DekoBackend::DeliverLate(uint32_t data) {
 
 void DekoBackend::RecordLate(uint32_t data) {
     DK_GATE();
+    FlushBatchLocked();
     auto it = targets_.find(TargetMapKey(data, false));
     if (it == targets_.end() || !Readable(it->second)) return;
     Target& t = it->second;
@@ -2526,6 +2691,7 @@ void DekoBackend::DiagCycle() {
 
 void DekoBackend::Present(const Surface& front) {
     DK_GATE();
+    FlushBatchLocked();
     uint64_t now_ns = TickNs();
     if (last_present_ns_) {
         uint64_t gap = now_ns - last_present_ns_;
@@ -2650,6 +2816,21 @@ void DekoBackend::LogPerf() {
     double verts = per(gpu::g_perf_asm_vertices);
     LOGR("perf: draws a frame assembled: %.0f raw, %.0f converted on the CPU (%.0f vertices), %.0f with a rebuilt index list",
          raw, conv, verts, listed);
+    {
+        FfDrawStats& d = g_ffds;
+        const double dn = d.n ? double(d.n) : 1.0;
+        LOGR("perf: ff draws %.0f a frame: same state as previous %.0f%%, same state+vsc %.0f%%, exact repeat %.0f%%, same vb %.0f%%, "
+             "indexed %.0f%%, %.1f verts avg; size <=6 %.0f%% <=32 %.0f%% <=256 %.0f%% big %.0f%%; prim 1:%llu 2:%llu 3:%llu 4:%llu 5:%llu 6:%llu "
+             "7:%llu 8:%llu 9:%llu 10:%llu",
+             d.n / n, 100 * d.same_state / dn, 100 * d.same_all / dn, 100 * d.dup / dn, 100 * d.same_src / dn, 100 * d.indexed / dn,
+             d.verts / dn, 100 * d.size[0] / dn, 100 * d.size[1] / dn, 100 * d.size[2] / dn, 100 * d.size[3] / dn,
+             (unsigned long long)d.prim[1], (unsigned long long)d.prim[2], (unsigned long long)d.prim[3], (unsigned long long)d.prim[4],
+             (unsigned long long)d.prim[5], (unsigned long long)d.prim[6], (unsigned long long)d.prim[7], (unsigned long long)d.prim[8],
+             (unsigned long long)d.prim[9], (unsigned long long)d.prim[10]);
+        LOGR("perf: ff batch %s: %.0f draws gathered into %.0f a frame", g_ff_batch ? "on" : "off", double(batch_draws_in_) / n, double(batch_flushes_) / n);
+        batch_draws_in_ = batch_flushes_ = 0;
+        d = FfDrawStats{};
+    }
 }
 
 }  // namespace

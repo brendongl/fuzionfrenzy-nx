@@ -37,6 +37,9 @@ public:
     virtual bool DeliverLate(uint32_t) { return false; }
     virtual void RecordLate(uint32_t) {}
     virtual void Flush() = 0;
+    // fuzionfrenzy-nx: draws a backend holds back to merge, drawn before the state they were made with changes
+    virtual void FlushBatch() {}
+    virtual bool BatchPending() const { return false; }
     virtual void SetGamma(const uint8_t* ramp /*3 x 256*/) = 0;
     // visibility tests: draws count passing pixels while simple[kMCountEnable / 4] is set, ClearReport zeroes the
     // count, GetReport writes it to a 16 byte report once the GPU is past those draws; without them it stays pending
