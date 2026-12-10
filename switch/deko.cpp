@@ -1833,7 +1833,7 @@ void DekoBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t c
     const size_t cbytes = gpu::DrawConstantBytes(sh.fixed_transform);
     if (!dc_same) {
         std::memset(&c, 0, cbytes);
-        FillSurfaceConstants(s, size, c);
+        FillSurfaceConstants(s, size, c, sh.prog);
         if (a.topology == Topology::Points) {
             const Target* pt = draw_rt_ ? draw_rt_ : draw_ds_;
             c.surf[3] = pt && pt->gw ? float(pt->w) / float(pt->gw) : 1.0f;

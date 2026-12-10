@@ -367,9 +367,12 @@ void FillFogConstants(const State& s, DrawConstants& c) {
     c.fog[3] = float(s.rs[kRsFogTableMode]);
 }
 
-void FillSurfaceConstants(const State& s, GuestExtent size, DrawConstants& c) {
-    c.surf[0] = float(size.w);
-    c.surf[1] = float(size.h);
+// Fuzion Frenzy (fuzion-frenzy-port 11ca56f): a vertex program writes positions in the supersampled back buffer's
+// pixels (MultiSampleType 0x2222 doubles both axes), so its viewport scale takes SuperSampleScale; fixed function
+// geometry is transformed at the target's own size
+void FillSurfaceConstants(const State& s, GuestExtent size, DrawConstants& c, bool prog = false) {
+    c.surf[0] = float(size.w) * (prog ? s.super_x : 1.0f);
+    c.surf[1] = float(size.h) * (prog ? s.super_y : 1.0f);
     c.surf[2] = 1.0f / s.zscale;
     Color(s.rs[kRsFogColor], c.fog_color);
     c.misc[0] = float(SimpleState(s, kMAlphaRef) & 0xFF);
