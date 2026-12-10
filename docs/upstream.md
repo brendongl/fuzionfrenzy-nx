@@ -46,7 +46,8 @@ interface is kept as it was.
   arenas, which made their floors flat white.
 - `sdk/runtime/gpu/shaders.cpp`: a fixed-function stage past the first whose colour op is on but whose alpha op is
   DISABLE is taken as off, with the stages after it. Fuzion Frenzy leaves such a stage 1 (BLENDTEXTUREALPHA over a
-  1-bit-alpha texture) in additive passes in Knockout, Sumo and a pool arena, which shaded them white or chrome.
+  1-bit-alpha texture) in additive passes in Knockout and two ice arenas, which shaded them white. (Sumo's chrome rim
+  is a different, open problem.)
 - `switch/audio.cpp`: the output level in the log every 10 s, and an optional 30 s WAV capture (`capture_audio`).
 - `switch/main.cpp`, `switch/game_files.cpp`, `switch/menu.cpp`, `switch/CMakeLists.txt`: the SD card folder
   `sdmc:/switch/fuzionfrenzy`, title ID `4D530002` and the XBE's SHA-1, the game's name, the NACP.

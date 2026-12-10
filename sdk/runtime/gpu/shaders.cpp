@@ -640,8 +640,8 @@ PixelKey MakePixelKey(const State& s, const TexInfo tex[4]) {
                          t[kTssAlphaArg1],  t[kTssAlphaArg2], t[kTssAlphaArg0], t[kTssResultArg]};
         // fuzionfrenzy-nx: a stage past the first with its colour op on but its alpha op DISABLE (a combination Direct3D
         // calls undefined) is taken as off, with the stages after it. Fuzion Frenzy leaves such a stage 1 with
-        // BLENDTEXTUREALPHA over a 1-bit-alpha texture in additive passes; drawn, it shaded Knockout's, Sumo's and a pool
-        // arena's floors flat white or chrome. Off, the arenas match the game's own preview pictures and the other
+        // BLENDTEXTUREALPHA over a 1-bit-alpha texture in additive passes; drawn, it shaded Knockout's and two ice arenas'
+        // floors flat white. Off, the arenas match the game's own preview pictures and the other
         // arenas' glow passes (Energy Ball, Victim) still draw
         if (i > 0 && v[0] > 1 && v[4] <= 1) v[0] = 1;
         std::memcpy(k.ff[i], v, sizeof(v));

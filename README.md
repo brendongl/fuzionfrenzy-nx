@@ -24,14 +24,14 @@ Not tested yet: docked mode, four real controllers at once, a whole tournament, 
 welcome.
 
 Known issues:
+- Sumo's arena rim shows a chrome swirl that the game's own preview does not have (cause not found yet).
 - The first time a scene uses a new shader there can be a short hitch while it compiles.
 - Some minigame instruction screens show "A :" with no action text after it (not checked against the original yet).
 
 Fixed here: arenas whose floors and walls shaded flat white or chrome (the PC port this one is built from has the
 same fault). The game leaves a second texture stage switched on in two ways the renderer drew wrongly: with no texture
 in it (read as white, now zero), and with its alpha operation disabled, a combination Direct3D leaves undefined, in
-the additive passes of Knockout, Sumo and a pool arena (the stage is now taken as off). Every minigame now matches the
-game's own preview pictures as far as checked.
+the additive passes of Knockout and two ice arenas (the stage is now taken as off).
 
 ## How it works
 
