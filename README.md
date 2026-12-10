@@ -26,7 +26,10 @@ welcome.
 Known issues:
 - The first time a scene uses a new shader there can be a short hitch while it compiles.
 - Some minigame instruction screens show "A :" with no action text after it (not checked against the original yet).
-- One arena's floor shades flat white on the PC port this one is built from; not checked on the Switch yet.
+
+Fixed here: arenas whose floors and walls shaded flat white (the PC port this one is built from has the same fault). The
+game leaves a second texture stage switched on with no texture in it; the renderer read the missing texture as white,
+where the console reads zero.
 
 ## How it works
 
@@ -95,8 +98,8 @@ remote pad next to the handheld Joy-Cons has been tested so far.
 
 **+ and − together** opens the port menu over the game: button layout, the system controller screen, resolution,
 texture filtering, an FPS counter, the music and effects volume and a CPU boost. The choices are saved in
-`settings.toml` next to the NRO; the file also has settings the menu does not show. `ff_batch` is not a setting yet:
-the draw gathering is always on.
+`settings.toml` next to the NRO; the file also has settings the menu does not show, among them `ff_batch`
+(default `true`), which turns the draw gathering off when set to `false`.
 
 With an empty file named `capture_audio` in `sdmc:/switch/fuzionfrenzy/`, the port writes 30 seconds of its sound
 output to `logs/capture.wav`, starting a minute after launch. The log has the output level every 10 seconds and the

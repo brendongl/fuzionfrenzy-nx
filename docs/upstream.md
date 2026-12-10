@@ -40,7 +40,10 @@ interface is kept as it was.
   triangle strips and lists of up to 256 vertices drawn with the same state are gathered and drawn as one indexed
   triangle list (`FlushBatch`). The render thread flushes before any command but a draw, and before a state change
   that touches anything but the vertex streams; the backend also flushes before its own clears, copies, presents and
-  read-backs. Draw statistics are logged with the perf lines.
+  read-backs. Draw statistics are logged with the perf lines. `ff_batch = false` in `settings.toml` turns it off.
+- `sdk/runtime/gpu/shaders.cpp`: a fixed-function texture stage with no texture reads zero instead of white, as the
+  console's disabled texture unit does. Fuzion Frenzy leaves stage 1 blending by an absent texture's alpha in some
+  arenas, which made their floors flat white.
 - `switch/audio.cpp`: the output level in the log every 10 s, and an optional 30 s WAV capture (`capture_audio`).
 - `switch/main.cpp`, `switch/game_files.cpp`, `switch/menu.cpp`, `switch/CMakeLists.txt`: the SD card folder
   `sdmc:/switch/fuzionfrenzy`, title ID `4D530002` and the XBE's SHA-1, the game's name, the NACP.
