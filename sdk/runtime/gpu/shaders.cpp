@@ -920,7 +920,10 @@ std::string PixelHlsl(const PixelKey& k) {
             else if (t.kind == kTex2D) body += F("float4 t%d = tex%d.Sample(smp%d, uvclamp((%s), uvrect[%d]));\n", i, i, i, uv.c_str(), i);
             else if (t.kind == kTexCube && !(cube = Hooks().Cube(t, i, F("tc%d.xyz", i))).empty()) body += F("float4 t%d = %s;\n", i, cube.c_str());
             else if (t.kind) body += F("float4 t%d = tex%d.Sample(smp%d, tc%d.xyz);\n", i, i, i, i);
-            else body += F("float4 t%d = float4(1,1,1,1);\n", i);
+            // fuzionfrenzy-nx: a stage without a texture reads zero, as the console's disabled texture unit does: Fuzion
+            // Frenzy's arenas leave stage 1 blending by its (absent) texture's alpha, and white there shaded whole
+            // floors flat white
+            else body += F("float4 t%d = float4(0,0,0,0);\n", i);
             body += Hooks().Fetched(t, i);
             if ((k.alphakill >> i) & 1) body += F("if (t%d.a == 0) discard;\n", i);
             const char* dst = f[8] == 5 ? "tmp" : "cur";

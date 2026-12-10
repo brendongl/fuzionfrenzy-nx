@@ -82,6 +82,8 @@ inline std::atomic<uint32_t> g_render_spin_us{0};
 // thread reads the vertices from the title's memory, which a lock of the buffer waits for (render_thread.cpp). The
 // Switch reads draw_copy from its settings; elsewhere SHADOW_DRAW_COPY=0/1.
 inline std::atomic<bool> g_draw_copy{true};
+// fuzionfrenzy-nx: the backend gathers consecutive same-state strips and lists into one draw (settings: ff_batch)
+inline bool g_ff_batch = true;
 inline std::atomic<uint64_t> g_perf_copied{0}, g_perf_copied_bytes{0};
 
 // STREET (performance): a draw whose constants equal the previous draw's in the same upload ring reuses that upload

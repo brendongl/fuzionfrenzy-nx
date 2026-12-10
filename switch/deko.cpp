@@ -1789,7 +1789,7 @@ void DekoBackend::BindState(const State& s, const Assembled& a, const DrawShader
 // drawn as one indexed triangle list when the render thread flushes (before any state change but the vertex streams,
 // and before every other command), so the order and the state of every draw are kept.
 constexpr uint32_t kBatchMaxVerts = 8192, kBatchMaxDrawVerts = 256;
-bool g_ff_batch = true;
+using gpu::g_ff_batch;
 
 bool DekoBackend::Batchable(uint32_t prim, const uint8_t* indices, uint32_t count, const Assembled& a) const {
     if (!g_ff_batch || !gpu::g_vsc_generation_valid || indices || (prim != 5 && prim != 6)) return false;
