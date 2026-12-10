@@ -638,18 +638,15 @@ PixelKey MakePixelKey(const State& s, const TexInfo tex[4]) {
         const auto& t = s.tss[size_t(i)];
         uint32_t v[9] = {t[kTssColorOp], t[kTssColorArg1], t[kTssColorArg2], t[kTssColorArg0], t[kTssAlphaOp],
                          t[kTssAlphaArg1],  t[kTssAlphaArg2], t[kTssAlphaArg0], t[kTssResultArg]};
-        if (g_top_dx8_order) {
-            auto remap = [](uint32_t op) -> uint32_t {
-                static constexpr uint8_t kMap[27] = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 14,
-                                                     15, 16, 13, 17, 18, 19, 20, 21, 25, 26, 22, 23, 24};
-                return op < 27 ? kMap[op] : op;
-            };
-            v[0] = remap(v[0]);
-            v[4] = remap(v[4]);
-        }
+        // fuzionfrenzy-nx: a stage past the first with its colour op on but its alpha op DISABLE (a combination Direct3D
+        // calls undefined) is taken as off, with the stages after it. Fuzion Frenzy leaves such a stage 1 with
+        // BLENDTEXTUREALPHA over a 1-bit-alpha texture in additive passes; drawn, it shaded Knockout's, Sumo's and a pool
+        // arena's floors flat white or chrome. Off, the arenas match the game's own preview pictures and the other
+        // arenas' glow passes (Energy Ball, Victim) still draw
+        if (i > 0 && v[0] > 1 && v[4] <= 1) v[0] = 1;
         std::memcpy(k.ff[i], v, sizeof(v));
         if (program || (t[kTssTextureTransformFlags] & 0x100)) k.proj |= 1u << i;  // D3DTTFF_PROJECTED
-        if (t[kTssColorOp] <= 1) break;
+        if (v[0] <= 1) break;
     }
     return k;
 }
