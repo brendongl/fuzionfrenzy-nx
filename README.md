@@ -27,14 +27,11 @@ Known issues:
 - The first time a scene uses a new shader there can be a short hitch while it compiles.
 - Some minigame instruction screens show "A :" with no action text after it (not checked against the original yet).
 
-Fixed here: arenas whose floors and walls shaded flat white (the PC port this one is built from has the same fault).
-The game leaves a second texture stage switched on with no texture in it; the renderer read the missing texture as
-white, where the console reads zero.
-
-Worked around, cause not found: in Knockout, Sumo and one pool arena an extra blended pass still shaded the arena flat
-white or chrome. By default the port reads one texture blending mode (op 14) differently, which removes those passes
-and matches the game's own preview pictures, but Energy Ball and Victim then lose some glow and light effects (Energy
-Ball's green floor fog and lamp beams). `texop_workaround = false` in `settings.toml` swaps one problem for the other.
+Fixed here: arenas whose floors and walls shaded flat white or chrome (the PC port this one is built from has the
+same fault). The game leaves a second texture stage switched on in two ways the renderer drew wrongly: with no texture
+in it (read as white, now zero), and with its alpha operation disabled, a combination Direct3D leaves undefined, in
+the additive passes of Knockout, Sumo and a pool arena (the stage is now taken as off). Every minigame now matches the
+game's own preview pictures as far as checked.
 
 ## How it works
 
