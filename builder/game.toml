@@ -12,6 +12,7 @@ version = "0.1.2"
 [disc]
 system = "Xbox"
 main = "default.xbe"
+on_card = "iso"
 accept = [
   { edition = "USA", sha1 = "c6fb6082900532cde5fa8dbb7de8dfa202f0fdad" },
 ]
