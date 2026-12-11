@@ -142,30 +142,13 @@ This port stands on other people's work.
 - [deko3d](https://github.com/devkitPro/deko3d) and uam by fincs, [libnx](https://github.com/switchbrew/libnx) by
   switchbrew, devkitPro
 
-## Keeping it clean
-
-This project only works because it never distributes the game. Every player builds their own copy from their own
-disc. If you fork this repository, mirror it or share builds, the same rules apply to you.
-
-Never distribute any of these:
-- disc images, the unpacked disc, `default.xbe` or any file from the disc;
-- extracted assets: textures, models, sound, movies, text;
-- anything in `game/generated/` (the generated C++ is the game's code in another form);
-- the NRO, an NSP or any other binary with the game linked in;
-- your game folder, saves, memory dumps and logs that contain game memory.
-
-Function addresses, sizes, hook names and XDK signature hashes are analysis and are fine. Code copied from the game,
-including code pasted from a disassembly or from the generated C++, is not. The GPL covers our code only; it gives no
-rights to the game, which nobody here owns.
-
-If you find game content in this repository or in a fork that links here, please open an issue (without attaching
-the content) so it can be removed.
-
 ## License and legal
 
 No affiliation with Microsoft, Hudson Soft, Blitz Games or Nintendo. Fuzion Frenzy is © Microsoft. This repository
 contains no assets or program code from the original game; you must provide your own legally obtained copy. Running
 homebrew requires custom firmware, which is against Nintendo's terms of service and can get a console banned.
+Don't share disc files, the generated C++ in `game/generated/` or built NROs; if you spot game content in this
+repository, open an issue (without attaching it).
 
 Source code outside `sdk/` and `third_party/` is under GPL-3.0 ([LICENSE](LICENSE)); the XboxXBE-Recomp parts of
 `sdk/` are under MIT (`sdk/LICENSE`), with Shadow-nx's, tmnt-nx's and this port's changes under GPL-3.0. The notices
