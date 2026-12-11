@@ -25,7 +25,6 @@ welcome.
 
 Known issues:
 - Sumo's arena rim shows a chrome swirl that the game's own preview does not have (cause not found yet).
-- The first time a scene uses a new shader there can be a short hitch while it compiles.
 - Some minigame instruction screens show "A :" with no action text after it (not checked against the original yet).
 
 Fixed here: arenas whose floors and walls shaded flat white or chrome (the PC port this one is built from has the
@@ -117,13 +116,25 @@ remote pad next to the handheld Joy-Cons has been tested so far.
 ## Port menu and settings
 
 **+ and − together** opens the port menu over the game: button layout, the system controller screen, resolution,
-texture filtering, an FPS counter, the music and effects volume and a CPU boost. The choices are saved in
+texture filtering, an FPS counter, the music and effects volume and **performance clocks**. The choices are saved in
 `settings.toml` next to the NRO; the file also has settings the menu does not show, among them `ff_batch`
 (default `true`), which turns the draw gathering off when set to `false`.
+
+Performance clocks are on by default: CPU 1785 MHz, RAM 1600 MHz and GPU 460 MHz in handheld (docked keeps the GPU at
+its usual 768 MHz or more). These are the console's own top rates, set by the port while the game runs and put back
+when it closes; no overclocking sysmodule is needed. The game is limited by the CPU, so this is what lifts the heavy
+minigames toward 60 fps. Turn it off in the menu, or set `cpu_mhz`, `gpu_mhz` and `mem_mhz` to `0`, to save battery.
 
 With an empty file named `capture_audio` in `sdmc:/switch/fuzionfrenzy/`, the port writes 30 seconds of its sound
 output to `logs/capture.wav`, starting a minute after launch. The log has the output level every 10 seconds and the
 frame rate, the draw counts and the render timings every 10 seconds.
+
+## Roadmap
+
+- PS5 and PS4 versions in this same repository, from the same recompiled code and the PC port's Vulkan renderer,
+  each with its own easy installer.
+- Sumo's chrome arena rim.
+- Docked mode, four controllers and a full tournament still need testing; reports are welcome.
 
 ## Credits
 

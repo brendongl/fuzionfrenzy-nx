@@ -52,7 +52,6 @@ const uint8_t kByName[8] = {0, 1, 2, 3, 4, 5, 6, 7};
 const uint32_t kRenderPct[] = {50, 67, 75, 100};
 const uint32_t kAniso[] = {0, 2, 4, 8, 16};
 const uint32_t kVolume[] = {0, 25, 50, 75, 100, 125, 150, 200, 250, 300};
-constexpr uint32_t kBoostMhz = 1785;
 template <class T, size_t N>
 constexpr int Count(const T (&)[N]) {
     return int(N);
@@ -107,7 +106,7 @@ bool Selectable(int r) { return r != R_TITLE_CTRL && r != R_TITLE_DISP; }
 int Wrap(int v, int d, int n) { return ((v + d) % n + n) % n; }
 
 void Boost(bool on) {
-    host::SetClockWanted("cpu", on ? kBoostMhz : 0);
+    host::SetPerformanceClocks(on);
     if (!on) host::RestoreClocks();
     host::ApplyClocks();
 }
@@ -190,9 +189,9 @@ void RowText(int r, const char*& label, char* val, size_t vn, const char*& note)
             note = "Mono sounds: effects and voices";
             break;
         case R_BOOST:
-            label = "CPU boost (1785 MHz)";
+            label = "Performance clocks";
             std::snprintf(val, vn, "%s", host::ClockWanted("cpu") ? "On" : "Off");
-            note = "Full CPU speed";
+            note = "CPU 1785, GPU 460, RAM 1600 MHz (the console's own top rates)";
             break;
         case R_DEFAULTS:
             label = "Reset to defaults";
@@ -245,7 +244,7 @@ void Defaults() {
     s.aniso = 2;
     SetSmaa(false);
     xdk::g_music_pct = xdk::g_effects_pct = 100;
-    if (host::ClockWanted("cpu")) Boost(false);
+    if (!host::ClockWanted("cpu")) Boost(true);
 }
 
 void Close() {
@@ -373,7 +372,7 @@ std::atomic<int> g_fps_shown{0};
 void Init() {
     std::lock_guard lock(g_lock);
     MapFromSettings();
-    if (host::ClockWanted("cpu")) LOGR("menu: CPU boost on (%u MHz)", host::ClockWanted("cpu"));
+    if (host::ClockWanted("cpu")) LOGR("menu: performance clocks on (cpu %u MHz)", host::ClockWanted("cpu"));
 }
 
 bool IsOpen() { return g_open; }

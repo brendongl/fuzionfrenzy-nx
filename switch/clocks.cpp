@@ -16,14 +16,15 @@ struct Domain {
     PcvModule old;    // pcv, before
     const char* name;
     uint32_t max_mhz;
+    uint32_t docked_min_mhz;   // docked, never below the system's own docked rate
     uint32_t want_mhz = 0;     // 0: the system's
     uint32_t original_hz = 0;  // read before the first change, put back at exit
 };
 
 Domain g_domains[3] = {
-    {PcvModuleId_CpuBus, PcvModule_CpuBus, "cpu", 1785},
-    {PcvModuleId_GPU, PcvModule_GPU, "gpu", 921},
-    {PcvModuleId_EMC, PcvModule_EMC, "mem", 1600},
+    {PcvModuleId_CpuBus, PcvModule_CpuBus, "cpu", 1785, 1020},
+    {PcvModuleId_GPU, PcvModule_GPU, "gpu", 921, 768},
+    {PcvModuleId_EMC, PcvModule_EMC, "mem", 1600, 1600},
 };
 
 bool UseClkrst() { return hosversionAtLeast(8, 0, 0); }
@@ -59,6 +60,14 @@ bool SetHz(const Domain& d, uint32_t hz) {
 
 bool g_open = false;
 
+// the rate to hold: the asked one, capped at the console's top rate, and docked not below the docked rate (a handheld
+// GPU rate asked for would otherwise slow the docked picture)
+uint32_t Target(const Domain& d) {
+    uint32_t mhz = std::min(d.want_mhz, d.max_mhz);
+    if (appletGetOperationMode() == AppletOperationMode_Console) mhz = std::max(mhz, d.docked_min_mhz);
+    return mhz;
+}
+
 bool Open() {
     if (g_open) return true;
     Result rc = UseClkrst() ? clkrstInitialize() : pcvInitialize();
@@ -79,6 +88,12 @@ void SetClockWanted(const char* name, uint32_t mhz) {
         if (!std::strcmp(d.name, name)) d.want_mhz = mhz;
 }
 
+void SetPerformanceClocks(bool on) {
+    SetClockWanted("cpu", on ? 1785 : 0);
+    SetClockWanted("gpu", on ? 460 : 0);
+    SetClockWanted("mem", on ? 1600 : 0);
+}
+
 uint32_t ClockWanted(const char* name) {
     for (const Domain& d : g_domains)
         if (!std::strcmp(d.name, name)) return d.want_mhz;
@@ -93,7 +108,7 @@ void ApplyClocks() {
     for (Domain& d : g_domains) {
         if (!d.want_mhz) continue;
         if (!d.original_hz) d.original_hz = GetHz(d);
-        uint32_t mhz = std::min(d.want_mhz, d.max_mhz);
+        uint32_t mhz = Target(d);
         bool ok = SetHz(d, mhz * 1000000u);
         LOGR("clocks: %s %u MHz asked%s, now %u MHz (was %u MHz)", d.name, d.want_mhz,
              mhz != d.want_mhz ? ", capped" : "", GetHz(d) / 1000000u, d.original_hz / 1000000u);
@@ -124,7 +139,7 @@ void WatchClocks() {
     }
     for (Domain& d : g_domains) {
         if (!d.want_mhz) continue;
-        uint32_t want = std::min(d.want_mhz, d.max_mhz), is = GetHz(d) / 1000000u;
+        uint32_t want = Target(d), is = GetHz(d) / 1000000u;
         if (is == want) continue;
         ++resets;
         if (resets <= 10 || resets % 60 == 0)

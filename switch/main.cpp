@@ -183,6 +183,7 @@ Settings& Get() {
 
 void Load() {
     Settings& s = Get();
+    host::SetPerformanceClocks(true);  // fuzionfrenzy-nx: the default; settings.toml's cpu/gpu/mem_mhz = 0 turn it off
     toml::table t;
     try {
         t = toml::parse_file(File().string());

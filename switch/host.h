@@ -29,6 +29,8 @@ bool Smaa();
 // cpu_mhz, gpu_mhz, mem_mhz from the settings (clocks.cpp): name is "cpu", "gpu" or "mem", 0 the system's clock
 void SetClockWanted(const char* name, uint32_t mhz);
 uint32_t ClockWanted(const char* name);
+// CPU 1785, GPU 460 (docked: 768), RAM 1600 MHz, or all three back to the system's
+void SetPerformanceClocks(bool on);
 void ApplyClocks();    // at start and after each docked/handheld change
 void RestoreClocks();  // the system's clocks back
 void WatchClocks();    // from the main loop: the asked clocks set again if something changed them
