@@ -62,8 +62,8 @@ On Linux, devkitPro's compiler needs glibc 2.36 or newer (Ubuntu 23.04+, Debian 
    opens in your browser; it is served by the builder on your own computer.
 2. Choose your disc: the `.iso`, a `.7z` with the `.iso` in it, or the unpacked folder. Only the USA disc is
    accepted (the builder checks `default.xbe`).
-3. Press **Build**. Allow 15 to 45 minutes and about 9 GB of free space. You can stop and carry on later.
-4. Copy the result (the program and your disc image) to your SD card from the page, or send it over Wi-Fi to an
+3. Press **Build**. Allow 15 to 45 minutes and about 8 GB of free space. You can stop and carry on later.
+4. Copy the result (the program and your compressed disc image) to your SD card from the page, or send it over Wi-Fi to an
    FTP server running on the Switch. It goes to `switch/fuzionfrenzy/` on the card.
 
 The builder comes from [nx-recomp-builder](https://github.com/brendongl/nx-recomp-builder) and lives in `builder/`
@@ -99,11 +99,18 @@ Copy to the SD card:
 ```
 sdmc:/switch/fuzionfrenzy/
   fuzionfrenzy.nro         out/switch/fuzionfrenzy.nro
-  game/Fuzion Frenzy.iso   your disc image as it is (a full dump or a trimmed XISO), about 2 GB
+  game/Fuzion Frenzy.cci   your disc as a compressed image, about 790 MB
 ```
 
-The disc image is the recommended way: one file loads faster on the Switch than the disc's thousands. The unpacked
-disc (`default.xbe` with its folders) in `game/` works too. When both are there, the image is used.
+The game folder takes any one of these:
+- a **CCI** compressed image (`.cci`, or a split `.1.cci`, `.2.cci`): the smallest. The builder makes it; by hand,
+  `build/tools/xiso_cci "Fuzion Frenzy (USA).iso" "Fuzion Frenzy.cci"` (from `bash tools/build_tools.sh`), or any
+  CCI tool such as Repackinator or XGDTool.
+- the disc image as it is (`.iso`, a full dump or a trimmed XISO), about 2.1 GB;
+- the unpacked disc (`default.xbe` with its folders).
+
+An image loads faster on the Switch than the disc's thousands of files. When there are several, `.cci` comes before
+`.iso` and both before unpacked files.
 
 Start it from the homebrew menu in application mode (hold R while starting any game), not from the album; or make a
 forwarder NSP that points at `/switch/fuzionfrenzy/fuzionfrenzy.nro` for a HOME menu icon. Saves go to `hdd/`, logs

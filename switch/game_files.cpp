@@ -66,13 +66,7 @@ bool ReadHostFile(const fs::path& path, std::vector<uint8_t>& out) {
 // an image cut short (a copy that stopped) still opens, its folders being near the start; the game then fails a
 // read later. Its files are checked against its size, for the log
 void CheckImage(const kernel::Disc& disc, const fs::path& iso) {
-    // libstdc++'s file_size fails on the card: stat
-    struct stat st;
-    if (::stat(iso.c_str(), &st)) {
-        LOGE("game: %s: its size cannot be read", iso.string().c_str());
-        return;
-    }
-    uint64_t size = uint64_t(st.st_size);
+    uint64_t size = disc.Size();  // a compressed image's once unpacked
     uint64_t end = 0;
     size_t files = 0, past = 0;
     std::string first;
@@ -93,7 +87,8 @@ void CheckImage(const kernel::Disc& disc, const fs::path& iso) {
             if (file_end > size && past++ == 0) first = name;
         }
     }
-    LOGR("Game: image %llu bytes, %zu files up to byte %llu", (unsigned long long)size, files, (unsigned long long)end);
+    LOGR("Game: image %llu bytes%s, %zu files up to byte %llu", (unsigned long long)size,
+         disc.Compressed() ? " (CCI, unpacked)" : "", files, (unsigned long long)end);
     if (past)
         LOGE("game: %s is cut short: %zu of its files end past its %llu bytes, %s the first; copy the image again",
              iso.string().c_str(), past, (unsigned long long)size, first.c_str());
@@ -126,7 +121,12 @@ bool FindGame(GameFiles& game) {
         for (auto& e : fs::directory_iterator(assets, ec)) {
             std::string ext = e.path().extension().string();
             std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-            if (ext == ".iso" && e.is_regular_file(ec)) isos.push_back(e.path());
+            // fuzionfrenzy-nx: a CCI compressed image too; of a split one only its first part (.1.cci)
+            std::string name = e.path().filename().string();
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            bool later_part = ext == ".cci" && name.size() > 6 && name.compare(name.size() - 6, 6, ".1.cci") != 0 &&
+                              std::isdigit(uint8_t(name[name.size() - 5])) && name[name.size() - 6] == '.';
+            if ((ext == ".iso" || (ext == ".cci" && !later_part)) && e.is_regular_file(ec)) isos.push_back(e.path());
         }
         std::sort(isos.begin(), isos.end());
         for (const fs::path& iso : isos) {

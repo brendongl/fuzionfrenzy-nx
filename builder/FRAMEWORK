@@ -1,4 +1,4 @@
-nx-recomp-builder f1bb701
+nx-recomp-builder f9411a4
 https://github.com/brendongl/nx-recomp-builder
 Everything in this folder except game.toml and devkitpro.lock comes from there:
 change it there and run tools/vendor.py again.

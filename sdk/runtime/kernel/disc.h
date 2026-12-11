@@ -1,6 +1,6 @@
 #pragma once
 // Xbox DVD file system images (.iso): a whole disc dump, its game partition behind the video one, or the game
-// partition alone (xiso). Read only.
+// partition alone (xiso). Read only. fuzionfrenzy-nx: also a CCI compressed image (.cci, or split .1.cci/.2.cci).
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -33,9 +33,24 @@ public:
     bool Load(std::string_view path, std::vector<uint8_t>& out) const;
     uint64_t Time() const { return time_; }  // the volume's FILETIME, the only time the disc keeps
     const std::filesystem::path& Path() const { return path_; }
+    uint64_t Size() const { return size_; }  // the image's bytes; a compressed image's once unpacked
+    bool Compressed() const { return !parts_.empty(); }
 
 private:
+    // a part of a CCI image: its file, its first sector and its sectors' index (position >> 2, top bit compressed;
+    // one more entry than sectors, the last the end)
+    struct Part {
+        intptr_t file = -1;
+        uint64_t first = 0;
+        std::vector<uint32_t> index;
+    };
     uint32_t ReadAt(uint64_t at, void* out, uint32_t len) const;
+    uint32_t ReadFile(intptr_t file, uint64_t at, void* out, uint32_t len) const;
+    uint32_t ReadCci(uint64_t at, void* out, uint32_t len) const;
+    bool ReadSector(uint64_t sector, uint8_t* out) const;
+    bool OpenCci(std::string& error);
+    std::vector<Part> parts_;
+    uint64_t size_ = 0;
     bool ReadDir(Entry& dir, int depth);
 
     intptr_t file_ = -1;  // HANDLE or fd

@@ -48,6 +48,11 @@ interface is kept as it was.
   DISABLE is taken as off, with the stages after it. Fuzion Frenzy leaves such a stage 1 (BLENDTEXTUREALPHA over a
   1-bit-alpha texture) in additive passes in Knockout and two ice arenas, which shaded them white. (Sumo's chrome rim
   is a different, open problem.)
+- `sdk/runtime/kernel/disc.cpp`, `switch/game_files.cpp`: CCI compressed disc images (`.cci`, split `.1.cci`...;
+  the Team Resurgent/Cerbios format: 2048-byte sectors stored raw or as one LZ4 block each, with an index), read
+  through the same disc layer as an `.iso` with an LZ4 block decoder written here. `tools/host/xiso_cci.cpp` makes them
+  (LZ4 1.10.0 in `tools/host/lz4`, BSD-2-Clause). Checked: every file of the Fuzion Frenzy image reads back the same
+  from the `.iso` and the `.cci`, whole and in odd-sized pieces, single and split.
 - `switch/audio.cpp`: the output level in the log every 10 s, and an optional 30 s WAV capture (`capture_audio`).
 - `switch/main.cpp`, `switch/game_files.cpp`, `switch/menu.cpp`, `switch/CMakeLists.txt`: the SD card folder
   `sdmc:/switch/fuzionfrenzy`, title ID `4D530002` and the XBE's SHA-1, the game's name, the NACP.

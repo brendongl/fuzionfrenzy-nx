@@ -1103,7 +1103,7 @@ Volume VolumeOf(File& f) {
                 (up.size() >= 2 && up[0] == 'D' && up[1] == ':');
     std::error_code ec;
     if (v.optical && MountedDisc()) {
-        v.total = fs::file_size(MountedDisc()->Path(), ec);
+        v.total = MountedDisc()->Size();
         if (ec) v.total = 0;
         v.avail = 0;
         v.creation = MountedDisc()->Time();
