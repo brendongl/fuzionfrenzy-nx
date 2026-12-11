@@ -46,3 +46,5 @@ __pycache__/
 
 # console address and FTP login for tools/switch/deploy.sh
 tools/switch/credentials.env
+/builder-work/
+!/builder/

@@ -52,6 +52,24 @@ The one Switch-specific change that matters for speed: the game draws thousands 
 (about 6,500 in a minigame, 90% with the same state as the draw before). The renderer gathers consecutive ones into
 a single indexed draw, which took minigames from 22-27 fps to 50-60 fps on the console.
 
+## Easy install (Windows or Linux)
+
+The release page has a builder for each system: `fuzionfrenzy-nx-builder-<version>-windows.zip` and
+`fuzionfrenzy-nx-builder-<version>-linux.tar.xz`. It has everything the build needs except your disc and devkitPro's
+Switch compiler, which it downloads from devkitPro the first time (no Docker, no installer, no administrator rights).
+On Linux, devkitPro's compiler needs glibc 2.36 or newer (Ubuntu 23.04+, Debian 12+, Fedora 37+, Arch, SteamOS 3.5+).
+
+1. Unpack it and start `Build Fuzion Frenzy for Switch.cmd` (Windows) or `build-fuzionfrenzy.sh` (Linux). A page
+   opens in your browser; it is served by the builder on your own computer.
+2. Choose your disc: the `.iso`, a `.7z` with the `.iso` in it, or the unpacked folder. Only the USA disc is
+   accepted (the builder checks `default.xbe`).
+3. Press **Build**. Allow 15 to 45 minutes and about 9 GB of free space. You can stop and carry on later.
+4. Copy the result to your SD card from the page, or send it over Wi-Fi to an FTP server running on the Switch. It
+   goes to `switch/fuzionfrenzy/` on the card.
+
+The builder comes from [nx-recomp-builder](https://github.com/brendongl/nx-recomp-builder) and lives in `builder/`
+here; `builder/game.toml` describes this game to it. The manual build below gives the same result.
+
 ## What you need
 
 - The disc dump `Fuzion Frenzy (USA)`. The port is built against one `default.xbe` (SHA-1

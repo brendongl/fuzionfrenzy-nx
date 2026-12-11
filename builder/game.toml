@@ -1,0 +1,47 @@
+# builder/game.toml: Fuzion Frenzy NX for the nx-recomp-builder (everything else in builder/ comes from there)
+
+[game]
+name = "Fuzion Frenzy"
+short = "fuzionfrenzy"
+port = "fuzionfrenzy-nx"
+repo = "https://github.com/brendongl/fuzionfrenzy-nx"
+sd_folder = "switch/fuzionfrenzy"
+nro = "fuzionfrenzy.nro"
+version = "0.1.2"
+
+[disc]
+system = "Xbox"
+main = "default.xbe"
+accept = [
+  { edition = "USA", sha1 = "c6fb6082900532cde5fa8dbb7de8dfa202f0fdad" },
+]
+
+[theme]
+accent = "#ff8a1f"
+accent_ink = "#1a1206"
+
+[build]
+need_free_gb = 9
+memory_per_job_gb = 2.0
+main_into = "game/assets/default.xbe"
+generated = "game/generated/game"
+recompile_config = "game/config/game.toml"
+recompile = ["xbe_recomp", "config/game.toml", "--xdk", "{source}/sdk/xdk"]
+recompile_cwd = "{source}/game"
+configure = ["{cmake}", "-S", "{source}/switch", "-B", "{build}", "-G", "Ninja", "-DCMAKE_MAKE_PROGRAM={ninja}",
+             "-DCMAKE_TOOLCHAIN_FILE={devkitpro}/cmake/Switch.cmake", "-DCMAKE_BUILD_TYPE=Release"]
+compile = ["{cmake}", "--build", "{build}", "--target", "shadow_nro", "-j", "{jobs}"]
+nro = "{build}/shadow.nro"
+
+[package]
+host_tools = ["xbe_recomp"]
+host_cmake = "tools/host"
+extra = ["third_party"]
+exclude = ["third_party/sdl3", "third_party/glslang/Test", "third_party/glslang/gtests", "third_party/Vulkan-Headers/registry",
+           "third_party/*/.git", "third_party/*/.github"]
+
+[credits]
+text = """An unofficial port. It stands on fuzionfrenzy-recomp by abilliontokens (the PC port, whose function list it uses), XboxXBERecomp's fuzion-frenzy-port branch by abilliontokens, tmnt-nx by LoLrD, Shadow-nx and sheroes-nx by FurryLilManChild, XboxXBE-Recomp by TGP482, and devkitPro, libnx and deko3d.
+
+No game files are in this builder: you supply your own disc, and nothing from it leaves your computer. Fuzion Frenzy is © Microsoft; no affiliation with Microsoft, Hudson Soft, Blitz Games or Nintendo."""
+launch = "On the Switch, open the homebrew menu from a game (hold R while starting it, not from the Album) and choose Fuzion Frenzy."
