@@ -6,6 +6,8 @@
 #include <malloc.h>
 #include <switch.h>
 
+#include "app/app.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -47,7 +49,7 @@ struct Level {
 } g_level;
 
 void WriteWav(const std::vector<int16_t>& pcm) {
-    FILE* f = std::fopen("sdmc:/switch/fuzionfrenzy/logs/capture.wav", "wb");
+    FILE* f = std::fopen((app::ExeDir() / "logs" / "capture.wav").c_str(), "wb");
     if (!f) return;
     const uint32_t data = uint32_t(pcm.size() * 2), rate = 48000, byte_rate = rate * 4;
     auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
@@ -64,7 +66,7 @@ void Measure(const float* mix, const int16_t* pcm) {
     if (!l.start_ns) {
         l.start_ns = now;
         l.next_ns = now + 10'000'000'000ull;
-        if (FILE* f = std::fopen("sdmc:/switch/fuzionfrenzy/capture_audio", "rb")) {
+        if (FILE* f = std::fopen((app::ExeDir() / "capture_audio").c_str(), "rb")) {
             std::fclose(f);
             l.capture = true;
             l.wav.reserve(size_t(48000) * 2 * 30);

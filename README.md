@@ -9,28 +9,30 @@ from it yourself.
 
 ## Status
 
-Tested on one console so far: a Switch on firmware 23.5.0 with Atmosphère 1.12.2, in handheld mode at stock clocks.
+Tested on one console so far: a Switch on firmware 23.5.0 with Atmosphère 1.12.2, in handheld mode.
 
 | Tested | Result |
 |---|---|
 | Boot, intro movie, title, story text, character select | Works |
-| Minigames against three CPU players (Tank Tracks, the sewer tube race, the bomb arena and others picked by the game) | Play with correct 3D, HUD and timers |
+| All 45 minigames against three CPU players, played back to back several times | Play with correct 3D, HUD and timers; no crashes |
 | Frame rate in minigames | 44-60 fps, most of the time 50-60; menus 55-60 fps |
 | Sound | Music and effects play (checked from a 30 s capture of the console's output) |
 | Controller | Input reaches the game on the pad the console assigns (handheld Joy-Cons are player 1) |
 | HOME, suspend and close from the HOME menu | Works |
 
-Not tested yet: docked mode, four real controllers at once, a whole tournament, every minigame, saving. Reports are
+Not tested yet: docked mode, four real controllers at once, a whole tournament, saving. Reports are
 welcome.
 
-Known issues:
-- Sumo's arena rim shows a chrome swirl that the game's own preview does not have (cause not found yet).
-- Some minigame instruction screens show "A :" with no action text after it (not checked against the original yet).
+Known issues: none at the moment. All 45 minigames' instruction screens, arenas and effects were checked on the
+console. The main menu's "game demos" opens Microsoft's demo launcher from the disc, which is not part of this port:
+it shows PLEASE WAIT for a moment and returns to the menu.
 
 Fixed here: arenas whose floors and walls shaded flat white or chrome (the PC port this one is built from has the
 same fault). The game leaves a second texture stage switched on in two ways the renderer drew wrongly: with no texture
 in it (read as white, now zero), and with its alpha operation disabled, a combination Direct3D leaves undefined, in
-the additive passes of Knockout and two ice arenas (the stage is now taken as off).
+the additive passes of Knockout and two ice arenas (the stage is now taken as off). Sumo's arena rim was a chrome
+swirl: the game's Xbox SDK (XDK 3925) numbers the texture blending modes as Direct3D 8 on the PC does, so its 12.5%
+reflection pass was drawn at full strength. Those modes are now read in that order.
 
 ## How it works
 
@@ -65,6 +67,10 @@ On Linux, devkitPro's compiler needs glibc 2.36 or newer (Ubuntu 23.04+, Debian 
 3. Press **Build**. Allow 15 to 45 minutes and about 8 GB of free space. You can stop and carry on later.
 4. Copy the result (the program and your compressed disc image) to your SD card from the page, or send it over Wi-Fi to an
    FTP server running on the Switch. It goes to `switch/fuzionfrenzy/` on the card.
+
+There is no ready-made NRO to download: it is compiled from the game's own code, so it can't be shared. You build it
+once; after that it works like other recompilation ports: the NRO and your `.iso` or `.cci` in a folder on the card
+(see [Install](#install)). Keep a copy of the NRO and you won't need the builder again for this version.
 
 The builder comes from [nx-recomp-builder](https://github.com/brendongl/nx-recomp-builder) and lives in `builder/`
 here; `builder/game.toml` describes this game to it. The manual build below gives the same result.
@@ -102,6 +108,9 @@ sdmc:/switch/fuzionfrenzy/
   game/Fuzion Frenzy.cci   your disc as a compressed image, about 790 MB
 ```
 
+Neither the folder nor the file names are fixed: the port works from the folder its NRO was started from, so
+`sdmc:/switch/anything/` works as well. The image can sit in `game/` or right beside the NRO, under any name.
+
 The game folder takes any one of these:
 - a **CCI** compressed image (`.cci`, or a split `.1.cci`, `.2.cci`): the smallest. The builder makes it; by hand,
   `build/tools/xiso_cci "Fuzion Frenzy (USA).iso" "Fuzion Frenzy.cci"` (from `bash tools/build_tools.sh`), or any
@@ -109,11 +118,11 @@ The game folder takes any one of these:
 - the disc image as it is (`.iso`, a full dump or a trimmed XISO), about 2.1 GB;
 - the unpacked disc (`default.xbe` with its folders).
 
-An image loads faster on the Switch than the disc's thousands of files. When there are several, `.cci` comes before
-`.iso` and both before unpacked files.
+An image loads faster on the Switch than the disc's thousands of files. `game/` is searched before the NRO's own
+folder; in each, an image comes before unpacked files, and the first one that is this game's disc is used.
 
 Start it from the homebrew menu in application mode (hold R while starting any game), not from the album; or make a
-forwarder NSP that points at `/switch/fuzionfrenzy/fuzionfrenzy.nro` for a HOME menu icon. Saves go to `hdd/`, logs
+forwarder NSP that points at the NRO for a HOME menu icon. Saves go to `hdd/`, logs
 to `logs/` and the port's settings to `settings.toml`, all in the same folder.
 
 ## Controls
@@ -135,7 +144,7 @@ its usual 768 MHz or more). These are the console's own top rates, set by the po
 when it closes; no overclocking sysmodule is needed. The game is limited by the CPU, so this is what lifts the heavy
 minigames toward 60 fps. Turn it off in the menu, or set `cpu_mhz`, `gpu_mhz` and `mem_mhz` to `0`, to save battery.
 
-With an empty file named `capture_audio` in `sdmc:/switch/fuzionfrenzy/`, the port writes 30 seconds of its sound
+With an empty file named `capture_audio` beside the NRO, the port writes 30 seconds of its sound
 output to `logs/capture.wav`, starting a minute after launch. The log has the output level every 10 seconds and the
 frame rate, the draw counts and the render timings every 10 seconds.
 
@@ -143,7 +152,6 @@ frame rate, the draw counts and the render timings every 10 seconds.
 
 - PS5 and PS4 versions in this same repository, from the same recompiled code and the PC port's Vulkan renderer,
   each with its own easy installer.
-- Sumo's chrome arena rim.
 - Docked mode, four controllers and a full tournament still need testing; reports are welcome.
 
 ## Credits

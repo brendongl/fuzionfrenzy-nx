@@ -260,9 +260,26 @@ KERNEL_EXPORT(151, KeStallExecutionProcessor, 1) {
     return 0;
 }
 
+static thread_local int64_t t_refused_launch_ns = 0;
+
+void NoteRefusedLaunch() {
+    t_refused_launch_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                              std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 KERNEL_EXPORT(99, KeDelayExecutionThread, 3) {
     int64_t interval = int64_t(R64(a[2]));
     bool alertable = a[1] & 0xFF;
+    // a wait of 10 s or more right after a refused launch: the title waiting for a reboot that will not come
+    if (t_refused_launch_ns && interval <= -100000000ll) {
+        int64_t since = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch()).count() - t_refused_launch_ns;
+        t_refused_launch_ns = 0;
+        if (since < 5000000000ll) {
+            LOGR("KeDelayExecutionThread: %lld ms after a refused launch, ended at once", (long long)(-interval / 10000));
+            return kSuccess;
+        }
+    }
     Thread* t = Current();
     if (alertable && t && RunApcs(*t)) return kUserApc;
     int64_t deadline = ToDeadline(interval);

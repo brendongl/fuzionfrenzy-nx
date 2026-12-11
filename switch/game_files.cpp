@@ -23,7 +23,8 @@ constexpr uint32_t kTitleId = 0x4D530002u;
 constexpr const char* kSha1 = "c6fb6082900532cde5fa8dbb7de8dfa202f0fdad";
 
 // the game's folder beside the program, and an assets folder in it (a copy of the Windows package's layout)
-std::vector<fs::path> AssetFolders() { return {ExeDir() / "game", ExeDir() / "game" / "assets"}; }
+// fuzionfrenzy-nx: and the NRO's own folder, for a disc image put straight beside the NRO
+std::vector<fs::path> AssetFolders() { return {ExeDir() / "game", ExeDir() / "game" / "assets", ExeDir()}; }
 
 // the XBE title identity without its whole-file hash: certificate keys, media and region flags and other per-copy
 // metadata are ignored (app/game_files.cpp)

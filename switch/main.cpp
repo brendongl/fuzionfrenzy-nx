@@ -36,6 +36,12 @@
 // Shadow-nx: guest loads acquire and stores release when on (x86_ops.h, XBE_TSO); live, also from the port menu
 bool x86_g_tso = false;
 
+// libnx's argv (runtime/argv.c), not in its headers
+extern "C" {
+extern int __system_argc;
+extern char** __system_argv;
+}
+
 namespace {
 
 constexpr const char* kDir = "sdmc:/switch/fuzionfrenzy";
@@ -290,7 +296,19 @@ float RenderScale(uint32_t guest_height) {
     return guest_height ? std::max(h / guest_height, 0.1f) : 1.0f;
 }
 
-std::filesystem::path ExeDir() { return std::filesystem::path(kDir); }
+// fuzionfrenzy-nx: the folder the NRO was started from (argv[0], from the homebrew loader or a forwarder), so the NRO
+// and its game folder can live anywhere on the card; sdmc:/switch/fuzionfrenzy when the loader gave no path
+std::filesystem::path ExeDir() {
+    static const std::filesystem::path dir = [] {
+        if (__system_argc > 0 && __system_argv && __system_argv[0]) {
+            std::string a = __system_argv[0];
+            size_t slash = a.rfind('/');
+            if (a.rfind("sdmc:/", 0) == 0 && slash != std::string::npos && slash > 5) return std::filesystem::path(a.substr(0, slash));
+        }
+        return std::filesystem::path(kDir);
+    }();
+    return dir;
+}
 
 int Instance() { return 0; }
 
@@ -429,19 +447,19 @@ int main(int, char**) {
     appletLockExit();
     g_op_mode = appletGetOperationMode();
     g_docked = g_op_mode == AppletOperationMode_Console;
-    std::filesystem::create_directories(std::filesystem::path(kDir) / "logs");
+    std::filesystem::create_directories(app::ExeDir() / "logs");
     // Shadow-nx: the last runs' logs kept (shadow.1.log the run before, up to shadow.5.log; prof.bin likewise), so a
     // test of several runs in one sitting loses none. The card's FAT renames nothing onto an existing file.
     for (const char* stem : {"fuzion", "prof"}) {
         const char* ext = std::strcmp(stem, "prof") ? ".log" : ".bin";
         auto name = [&](int k) {
-            return std::string(kDir) + "/logs/" + stem + (k ? "." + std::to_string(k) : std::string()) + ext;
+            return app::ExeDir().string() + "/logs/" + stem + (k ? "." + std::to_string(k) : std::string()) + ext;
         };
         std::remove(name(5).c_str());
         for (int k = 4; k >= 0; k--) std::rename(name(k).c_str(), name(k + 1).c_str());
     }
     // what the driver prints goes to stderr: a file beside the logs, written as it comes
-    std::freopen((std::string(kDir) + "/logs/stderr.log").c_str(), "w", stderr);
+    std::freopen((app::ExeDir().string() + "/logs/stderr.log").c_str(), "w", stderr);
     std::setvbuf(stderr, nullptr, _IONBF, 0);
     logx::Init((app::ExeDir() / "logs").string(), app::kGame.log);
     app::Load();
@@ -472,8 +490,11 @@ int main(int, char**) {
 
     app::GameFiles game;
     if (!app::FindGame(game)) {
-        Fatal("Fuzion Frenzy: the game files were not found (title ID 4D530002). Copy default.xbe and its "
-              "folders, or the .iso, to sdmc:/switch/fuzionfrenzy/game.");
+        static char message[512];
+        std::snprintf(message, sizeof(message),
+                      "Fuzion Frenzy: the game was not found (title ID 4D530002). Put your disc image (.cci or .iso), or "
+                      "default.xbe with its folders, in %s/game.", app::ExeDir().c_str());
+        Fatal(message);
         appletUnlockExit();
         return 1;
     }
@@ -486,7 +507,9 @@ int main(int, char**) {
     if (app::kGame.window) app::kGame.window(nwindowGetDefault());
     LOGI("app: booting the image");
     if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::ExeDir() / "hdd").string())) {
-        Fatal("Fuzion Frenzy could not start. See the log in sdmc:/switch/fuzionfrenzy/logs.");
+        static char message[300];
+        std::snprintf(message, sizeof(message), "Fuzion Frenzy could not start. See the log in %s/logs.", app::ExeDir().c_str());
+        Fatal(message);
         appletUnlockExit();
         return 1;
     }

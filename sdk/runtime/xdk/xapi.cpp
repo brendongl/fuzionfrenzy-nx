@@ -172,7 +172,8 @@ X86_FUNC(GUEST(XLaunchNewImageA)) {
         GUEST_ORIG(XLaunchNewImageA)(ctx, base);
         return;
     }
-    LOGW("xapi: launch of %s refused, it is not recompiled", path.c_str());
+    LOGR("xapi: launch of %s refused, it is not recompiled", path.c_str());
+    NoteRefusedLaunch();
     Return(ctx, 2, 2);  // ERROR_FILE_NOT_FOUND
 }
 

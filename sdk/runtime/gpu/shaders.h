@@ -11,6 +11,9 @@ namespace gpu {
 
 enum TexKind : uint8_t { kTexNone, kTex2D, kTex3D, kTexCube };
 
+// fuzionfrenzy-nx: read fixed-function D3DTEXTUREOP values in XDK 3925's (PC Direct3D 8) order; see MakePixelKey
+inline bool g_top_dx8_order = true;
+
 struct TexInfo {
     uint8_t kind = kTexNone;
     uint8_t rect = 0;    // linear texture, coordinates in texels

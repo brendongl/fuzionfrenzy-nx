@@ -46,15 +46,29 @@ interface is kept as it was.
   arenas, which made their floors flat white.
 - `sdk/runtime/gpu/shaders.cpp`: a fixed-function stage past the first whose colour op is on but whose alpha op is
   DISABLE is taken as off, with the stages after it. Fuzion Frenzy leaves such a stage 1 (BLENDTEXTUREALPHA over a
-  1-bit-alpha texture) in additive passes in Knockout and two ice arenas, which shaded them white. (Sumo's chrome rim
-  is a different, open problem.)
+  1-bit-alpha texture) in additive passes in Knockout and two ice arenas, which shaded them white.
+- `sdk/runtime/gpu/shaders.h`, `shaders.cpp`: fixed-function D3DTEXTUREOP values are read in XDK 3925's order, which
+  is Direct3D 8 on the PC's (13 BLENDTEXTUREALPHA, 14 BLENDFACTORALPHA, 15 BLENDTEXTUREALPHAPM, 16 BLENDCURRENTALPHA,
+  22-26 BUMPENVMAP, BUMPENVMAPLUMINANCE, DOTPRODUCT3, MULTIPLYADD, LERP; `gpu::g_top_dx8_order`). The game uses op 14
+  with the texture factor's alpha as the amount: 0x20 for Sumo's camera-space reflection pass over its rim, which read
+  as BLENDTEXTUREALPHA over an opaque environment map drew a full chrome swirl. And a BLEND*ALPHA stage blending toward
+  a texture when none is bound leaves the colour as it was: Energy Ball and Victim leave stage 1 on op 14 with no
+  texture over their glow passes, which blended toward the absent texture's zero lose their floor fog and lamp beams.
+  (A first attempt at this order, e337b76, lacked that second rule and was reverted for that reason.)
 - `sdk/runtime/kernel/disc.cpp`, `switch/game_files.cpp`: CCI compressed disc images (`.cci`, split `.1.cci`...;
   the Team Resurgent/Cerbios format: 2048-byte sectors stored raw or as one LZ4 block each, with an index), read
   through the same disc layer as an `.iso` with an LZ4 block decoder written here. `tools/host/xiso_cci.cpp` makes them
   (LZ4 1.10.0 in `tools/host/lz4`, BSD-2-Clause). Checked: every file of the Fuzion Frenzy image reads back the same
   from the `.iso` and the `.cci`, whole and in odd-sized pieces, single and split.
 - `switch/audio.cpp`: the output level in the log every 10 s, and an optional 30 s WAV capture (`capture_audio`).
-- `switch/main.cpp`, `switch/game_files.cpp`, `switch/menu.cpp`, `switch/CMakeLists.txt`: the SD card folder
+- `sdk/runtime/xdk/xapi.cpp`, `sdk/runtime/kernel/xboxkrnl.cpp`: after a refused `XLaunchNewImage` (an image that is
+  not recompiled), the calling thread's next delay of 10 s or more ends at once. Fuzion Frenzy's "game demos" launches
+  `D:\XDemos\XDemos.xbe` and then sleeps 100 s waiting for the reboot, which left it on PLEASE WAIT for 100 s. The
+  refusal is now logged at release level.
+- `switch/main.cpp`, `switch/game_files.cpp`, `switch/audio.cpp`: the port's folder is the one its NRO was started
+  from (argv[0]; `sdmc:/switch/fuzionfrenzy` when that is missing), and a disc image may sit beside the NRO as well
+  as in `game/`.
+- `switch/main.cpp`, `switch/game_files.cpp`, `switch/menu.cpp`, `switch/CMakeLists.txt`: the default SD card folder
   `sdmc:/switch/fuzionfrenzy`, title ID `4D530002` and the XBE's SHA-1, the game's name, the NACP.
 
 ## Removed from tmnt-nx

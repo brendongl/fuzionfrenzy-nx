@@ -644,6 +644,22 @@ PixelKey MakePixelKey(const State& s, const TexInfo tex[4]) {
         // floors flat white. Off, the arenas match the game's own preview pictures and the other
         // arenas' glow passes (Energy Ball, Victim) still draw
         if (i > 0 && v[0] > 1 && v[4] <= 1) v[0] = 1;
+        // fuzionfrenzy-nx: XDK 3925 (Fuzion Frenzy's) numbers D3DTEXTUREOP as Direct3D 8 on the PC does: 13
+        // BLENDTEXTUREALPHA, 14 BLENDFACTORALPHA, 15 BLENDTEXTUREALPHAPM, 16 BLENDCURRENTALPHA, 22 BUMPENVMAP .. 26 LERP.
+        // The generator works in the later XDKs' order. The game uses op 14 with the texture factor's alpha as the
+        // amount: 0x20 on Sumo's chrome-reflection rim pass (12.5%), 0 on Knockout's pass until it fades in. Read as
+        // BLENDTEXTUREALPHA, those added a whole opaque texture (a chrome swirl on Sumo's rim)
+        if (g_top_dx8_order) {
+            static constexpr uint8_t kMap[27] = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 14,
+                                                 15, 16, 13, 17, 18, 19, 20, 21, 25, 26, 22, 23, 24};
+            v[0] = v[0] < 27 ? kMap[v[0]] : v[0];
+            v[4] = v[4] < 27 ? kMap[v[4]] : v[4];
+        }
+        // fuzionfrenzy-nx: blending toward a stage's texture when none is bound leaves the colour as it was. Energy Ball
+        // and Victim leave stage 1 on BLENDFACTORALPHA with no texture over their glow passes; blended toward the
+        // missing texture's zero they lose the floor fog and lamp beams
+        auto texarg = [](uint32_t a) { return (a & 0xF) == 2; };  // D3DTA_TEXTURE
+        if (i > 0 && !tex[i].kind && v[0] >= 12 && v[0] <= 16 && (texarg(v[1]) || texarg(v[2]))) v[0] = 1;
         std::memcpy(k.ff[i], v, sizeof(v));
         if (program || (t[kTssTextureTransformFlags] & 0x100)) k.proj |= 1u << i;  // D3DTTFF_PROJECTED
         if (v[0] <= 1) break;
