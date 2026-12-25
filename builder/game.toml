@@ -7,7 +7,7 @@ port = "fuzionfrenzy-nx"
 repo = "https://github.com/brendongl/fuzionfrenzy-nx"
 sd_folder = "switch/fuzionfrenzy"
 nro = "fuzionfrenzy.nro"
-version = "0.1.4"
+version = "0.1.5"
 
 [disc]
 system = "Xbox"
