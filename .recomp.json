@@ -1,0 +1,30 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Fuzion Frenzy",
+  "wikidata": "Q5222288",
+  "system": "Xbox",
+  "type": "recomp",
+  "original": {
+    "region": "USA",
+    "sha1": "c6fb6082900532cde5fa8dbb7de8dfa202f0fdad"
+  },
+  "project": "fuzionfrenzy-nx",
+  "status": "playable",
+  "targets": [
+    "Switch"
+  ],
+  "toolchain": "XboxXBE-Recomp",
+  "approach": "Static recompilation of the Xbox executable, deko3d renderer",
+  "help": [
+    "Test docked mode",
+    "Test four real controllers",
+    "Test a whole tournament and saving"
+  ],
+  "notes": "All 45 minigames play on a Switch in handheld mode. The Windows and Linux downloads are builders that make the Switch app from your own disc. The SHA-1 is of default.xbe, not the disc image.",
+  "maintainers": [
+    {
+      "name": "brendongl",
+      "link": "https://github.com/brendongl"
+    }
+  ]
+}
